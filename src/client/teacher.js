@@ -1,9 +1,9 @@
 /* =========================================================
-   動作確認用デモ：教師の画面（GAS 版）
+   教師の画面（GAS 版）
    実施（時間の指定・開始・延長・終了・返却・画面ロック）／生徒ごとの状況と不正操作の記録／成績／分析
    解答キーはサーバーから教師にだけ送られる。生徒への返却はサーバーが採点する（同じ規則）。
    ========================================================= */
-import { FORMS, DOMAINS, PARTS, DOM_PTS } from "./bank.js";
+import { FORMS, DOMAINS, PARTS, DOM_PTS, CONFIG } from "./bank.js";
 import * as S from "./store.js";
 import { grade, renderResult } from "./result.js";
 
@@ -16,11 +16,11 @@ const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.s
 const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
 const pct = (x) => Math.round(x * 100) + "%";
 const VL = { fs_exit: "全画面を解除", hidden: "別のタブ・アプリへ切りかえ", blur: "試験画面の外を操作", copy: "コピー操作", cut: "切り取り操作", paste: "貼り付け操作", ctx: "右クリック", key: "禁止キー操作", print: "印刷・画面保存の操作", multi: "外部ディスプレイ接続", reload: "開き直し（別のタブ・端末をふくむ）", drag: "ドラッグ操作", split: "画面の分割表示" };
-const CLASSES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const CLASSES = CONFIG.classes;
 const SLOTS = FORMS[1].items.map((i) => ({ slot: i.slot, part: i.part, dom: i.dom, pts: i.pts }));
 const NQ = FORMS[1].items.length;
 
-let KEY = null, cls = "1", tab = "run", sessions = {}, attempts = [], allAtt = [], counts = {}, results = {}, openLog = null;
+let KEY = null, cls = String(CONFIG.classes[0]), tab = "run", sessions = {}, attempts = [], allAtt = [], counts = {}, results = {}, openLog = null;
 
 /* ---------- 起動 ---------- */
 (async () => {
@@ -29,7 +29,7 @@ let KEY = null, cls = "1", tab = "run", sessions = {}, attempts = [], allAtt = [
     KEY = b.key; $("#user").textContent = b.email; setSheet(b.sheetUrl);
   } catch (e) { $("#gateMsg").textContent = "教師用画面を開けませんでした（" + (e.message || e) + "）。"; return; }
   $("#form").innerHTML = Object.keys(FORMS).map((f) => `<option value="${f}">フォーム ${f}</option>`).join("");
-  $("#scCls").innerHTML = `<option value="">全クラス</option>` + CLASSES.map((c) => `<option value="${c}">1年${c}組</option>`).join("");
+  $("#scCls").innerHTML = `<option value="">全クラス</option>` + CLASSES.map((c) => `<option value="${c}">${CONFIG.grade}年${c}組</option>`).join("");
   gate(tab); poll(); setInterval(clock, 1000);
 })();
 function setSheet(u) { $("#sheet").classList.toggle("hide", !u); if (u) $("#sheet").href = u; }
@@ -80,8 +80,8 @@ function clock() {
 }
 function drawRun() {
   const s = sessions[cls] || { state: "idle" }, list = attempts.filter((a) => a.cls === cls).sort((a, b) => a.sid.localeCompare(b.sid) || a.updatedAt - b.updatedAt);
-  $("#clsRow").innerHTML = CLASSES.map((c) => { const x = sessions[c]?.state; return `<button data-cls="${c}" class="${String(c) === cls ? "on" : ""}"><b>1年${c}組</b><small>${x === "open" ? "実施中" : x === "closed" ? (sessions[c].released ? "返却ずみ" : "終了") : "未実施"}・${counts[c] || 0}人</small></button>`; }).join("");
-  $("#runTitle").textContent = `1年${cls}組`;
+  $("#clsRow").innerHTML = CLASSES.map((c) => { const x = sessions[c]?.state; return `<button data-cls="${c}" class="${String(c) === cls ? "on" : ""}"><b>${CONFIG.grade}年${c}組</b><small>${x === "open" ? "実施中" : x === "closed" ? (sessions[c].released ? "返却ずみ" : "終了") : "未実施"}・${counts[c] || 0}人</small></button>`; }).join("");
+  $("#runTitle").textContent = `${CONFIG.grade}年${cls}組`;
   $("#runState").textContent = s.state === "open" ? `実施中（フォーム ${s.form}・${s.durationMin}分）。全員の画面に同じ残り時間が表示されています。` : s.state === "closed" ? `終了しました（フォーム ${s.form}）。${s.released ? "結果は返却ずみです。" : "「結果を返却する」を押すと、生徒の画面に点数と解説が表示されます。"}` : "生徒が全画面で待機したら「開始する」を押してください。全員の試験が同時に始まります。";
   const open = s.state === "open", closed = s.state === "closed";
   $("#start").classList.toggle("hide", open || closed); $("#plus").classList.toggle("hide", !open); $("#stop").classList.toggle("hide", !open);
@@ -91,8 +91,9 @@ function drawRun() {
   if (!open && !closed && document.activeElement !== $("#form") && !$("#form").dataset.touched) $("#form").value = s.form || ((+cls - 1) % Object.keys(FORMS).length) + 1; else if (s.form && (open || closed)) $("#form").value = s.form;
   if (s.durationMin && document.activeElement !== $("#dur") && (open || closed)) $("#dur").value = s.durationMin;
   // 画面ロック
-  $("#lockSw").setAttribute("aria-pressed", !!s.lock); $("#lockSw").classList.toggle("on", !!s.lock);
-  $("#lockSwTx").textContent = s.lock ? "画面ロック：オン" : "画面ロック：オフ";
+  const lk = s.lock === undefined ? CONFIG.lockDefault : !!s.lock; // まだ一度も切りかえていない組は、設定の初期値
+  $("#lockSw").setAttribute("aria-pressed", lk); $("#lockSw").classList.toggle("on", lk);
+  $("#lockSwTx").textContent = lk ? "画面ロック：オン" : "画面ロック：オフ";
   $("#lockNote").textContent = s.lock ? "試験画面からはなれた生徒は、先生が解除するまで問題を見られなくなります。オフにすると、ロック中の生徒も全員解除されます。" : "オンにすると、ほかのタブやアプリに切りかえた生徒の画面をロックします（解除は先生だけができます）。";
   const lockedList = list.filter((a) => a.locked);
   $("#unlockAll").classList.toggle("hide", lockedList.length < 2); $("#unlockAll").innerHTML = `${mi("lock_open")}ロック中の ${lockedList.length} 人をすべて解除`;
@@ -112,12 +113,12 @@ function drawRun() {
 const act = async (a, arg) => { try { await S.rpc("tchAct", cls, a, arg ?? null); } catch (e) { alert("操作できませんでした（" + (e.message || e) + "）"); } poll(); };
 $("#clsRow").addEventListener("click", (e) => { const b = e.target.closest("[data-cls]"); if (b) { cls = b.dataset.cls; openLog = null; delete $("#form").dataset.touched; attempts = []; drawRun(); clock(); poll(); } });
 $("#form").addEventListener("change", () => ($("#form").dataset.touched = "1"));
-$("#start").addEventListener("click", () => act("start", { durationMin: +$("#dur").value || 25, form: +$("#form").value, lock: !!sessions[cls]?.lock }));
+$("#start").addEventListener("click", () => act("start", { durationMin: +$("#dur").value || 25, form: +$("#form").value, lock: sessions[cls]?.lock === undefined ? CONFIG.lockDefault : !!sessions[cls].lock }));
 $("#plus").addEventListener("click", () => act("plus"));
-$("#stop").addEventListener("click", () => { if (confirm(`1年${cls}組の試験を終了します。受験中の生徒は自動で提出されます。`)) act("stop"); });
+$("#stop").addEventListener("click", () => { if (confirm(`${CONFIG.grade}年${cls}組の試験を終了します。受験中の生徒は自動で提出されます。`)) act("stop"); });
 $("#release").addEventListener("click", () => act("release", !sessions[cls].released));
 $("#reset").addEventListener("click", () => { if (confirm("このクラスを「未実施」にもどします。提出ずみの記録は残ります。")) act("reset"); });
-$("#lockSw").addEventListener("click", () => act("lock", !sessions[cls]?.lock));
+$("#lockSw").addEventListener("click", () => act("lock", !(sessions[cls]?.lock === undefined ? CONFIG.lockDefault : sessions[cls].lock)));
 $("#unlockAll").addEventListener("click", async () => { const ids = attempts.filter((a) => a.cls === cls && a.locked).map((a) => a.id); if (!ids.length) return; await S.rpc("tchUnlock", ids).catch(() => {}); poll(); });
 document.addEventListener("click", async (e) => {
   const v = e.target.closest("[data-view]"), d = e.target.closest("[data-del]"), u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-log]");
@@ -141,7 +142,7 @@ $("#csv").addEventListener("click", () => {
   const head = ["番号", "氏名", "組", "フォーム", "得点", ...D.map((d) => DOMAINS[d]), "記録された操作の回数", "操作の内容", "提出時刻", "メール", ...SLOTS.map((s) => s.slot)];
   const body = rows.map(({ a, r }) => [a.sid, a.name, a.cls, r.form, r.score, ...D.map((d) => r.dom[d].got), r.vcount, a.violations.map((v) => `${hm(v.t)} ${VL[v.k] || v.k}${v.d ? "(" + v.d + ")" : ""}`).join(" / "), a.submittedAt ? new Date(a.submittedAt).toLocaleString("ja-JP") : "", a.email || "", ...SLOTS.map((s) => r.items.find((i) => i.slot === s.slot)?.got ?? "")]);
   const csv = "﻿" + [head, ...body].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
-  const u = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), l = document.createElement("a"); l.href = u; l.download = `動作確認用デモ_成績${$("#scCls").value ? "_1年" + $("#scCls").value + "組" : ""}.csv`; l.click(); URL.revokeObjectURL(u);
+  const u = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), l = document.createElement("a"); l.href = u; l.download = `${CONFIG.title}_成績${$("#scCls").value ? "_" + CONFIG.grade + "年" + $("#scCls").value + "組" : ""}.csv`; l.click(); URL.revokeObjectURL(u);
 });
 
 /* ---------- 分析タブ ---------- */
@@ -165,7 +166,7 @@ function drawStats() {
     <div class="hist">${hist.map((n, i) => `<div><i style="height:${(n / hmax) * 100}%"><span>${n || ""}</span></i>${i * 10}〜</div>`).join("")}</div>
     <p class="note" style="margin-top:14px">信頼性係数αは、テスト全体が同じ力を安定して測れているかの目安です（0.8以上が望ましい）。</p></div>
   <div class="card"><h2>クラス別・単元別の得点率</h2><div class="tscroll"><table class="tb"><tr><th>クラス</th><th class="n">人数</th><th class="n">平均点</th><th class="n">標準偏差</th>${D.map((d) => `<th class="n" title="${esc(DOMAINS[d])}">${esc(DOMAINS[d].slice(0, 8))}</th>`).join("")}</tr>
-    ${[...byCls, { c: "全体", rows: all }].map((x) => `<tr><td><b>${x.c === "全体" ? "全体" : "1年" + x.c + "組"}</b></td><td class="n">${x.rows.length}</td><td class="n">${f1(mean(x.rows.map((y) => y.r.score)))}</td><td class="n">${f1(sd(x.rows.map((y) => y.r.score)))}</td>${D.map((d) => heat(mean(x.rows.map((y) => y.r.dom[d].got / y.r.dom[d].max)))).join("")}</tr>`).join("")}</table></div></div>
+    ${[...byCls, { c: "全体", rows: all }].map((x) => `<tr><td><b>${x.c === "全体" ? "全体" : CONFIG.grade + "年" + x.c + "組"}</b></td><td class="n">${x.rows.length}</td><td class="n">${f1(mean(x.rows.map((y) => y.r.score)))}</td><td class="n">${f1(sd(x.rows.map((y) => y.r.score)))}</td>${D.map((d) => heat(mean(x.rows.map((y) => y.r.dom[d].got / y.r.dom[d].max)))).join("")}</tr>`).join("")}</table></div></div>
   <div class="card"><h2>フォーム（問題セット）の比較</h2><p class="lead">9つのフォームは同じ構造の類似問題です。平均点の差が大きいフォームは、問題の難しさに差があった可能性があります。</p><div class="tscroll"><table class="tb"><tr><th>フォーム</th><th class="n">人数</th><th class="n">平均点</th><th class="n">標準偏差</th><th class="n">全体平均との差</th><th>判定</th><th class="n">等化後の換算（参考）</th></tr>
     ${byForm.map((x) => { const s = x.rows.map((y) => y.r.score), m = mean(s), dv = m - M, flag = x.rows.length >= 10 && SD > 0 && Math.abs(dv) > SD * 0.5; return `<tr><td><b>フォーム ${x.f}</b></td><td class="n">${s.length}</td><td class="n">${f1(m)}</td><td class="n">${f1(sd(s))}</td><td class="n">${dv >= 0 ? "+" : ""}${f1(dv)}</td><td>${x.rows.length < 10 ? `<span class="pill">人数が少ない</span>` : flag ? `<span class="pill warn">差が大きい</span>` : `<span class="pill ok">差は小さい</span>`}</td><td class="n">${x.rows.length >= 10 && sd(s) > 0 ? `このフォームの60点 → ${f1(M + ((60 - m) * SD) / sd(s))}点` : "—"}</td></tr>`; }).join("")}</table></div>
     <p class="note" style="margin-top:12px">等化後の換算は、各フォームの平均と散らばりを全体にそろえた場合の参考値です（線形等化）。クラスの学力差もふくまれるため、成績には素点を使い、差が大きいときの確認用としてください。</p></div>

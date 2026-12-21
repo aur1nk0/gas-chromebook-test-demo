@@ -6,17 +6,24 @@
  *   生徒用 …/exec 　教師用 …/exec?page=teacher
  * 生徒は学校の Google アカウントで開く。メールアドレスは自動で記録され、受験記録はメールアドレスごとに1つ。
  * 教師用画面を開けるのは、このスクリプトの所有者と、スクリプト プロパティ TEACHERS に書いたメールアドレス（カンマ区切り）。
- *   学校で先生用アカウントの名前に決まりがあるときは、スクリプト プロパティ TEACHER_PATTERN に正規表現を書くと、
- *   所有者と同じドメインでその形のアカウントも先生として扱う（例：^t\d）。
+ *   学校で先生用アカウントの名前に決まりがあるときは、school.config.mjs の teacher.pattern か、スクリプト プロパティ
+ *   TEACHER_PATTERN に正規表現を書くと、所有者と同じドメインでその形のアカウントも先生として扱う（例：^t\d）。
+ * 学校ごとに決める設定（先生の決め方、学年・組、名前など）は school.config.mjs にあり、Data.gs の CONFIG に入る。
  *
  * データの置き場所
  *   受験中：スクリプト プロパティ（a:メール＝受験データ、s:組＝実施の設定、u:メール＝先生が解除したロックの回数）
  *   生存確認：スクリプト キャッシュ（hb:メール）
- *   終了後：スプレッドシート「動作確認用デモ_記録」の「記録」シート（終了から2分たつと移す。プロパティの容量をあけるため）
+ *   終了後：スプレッドシート「（テストの名前）_記録」の「記録」シート（終了から2分たつと移す。プロパティの容量をあけるため）
  * 問題と解答キーは Data.gs にあり、生徒には問題だけを送る。採点はサーバーで行う。
  */
 function nf_() { return Object.keys(FORMS).length; } // フォームの数（本番は9、デモは1）。Data.gs より先に読まれても困らないよう関数にする
-var CLASSES = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+function classes_() { return CONFIG.classes.map(String); } // 組の一覧（school.config.mjs）。Data.gs より先に読まれても困らないよう関数にする
+/** 生徒の番号「学年1けた＋組2けた＋出席番号2けた」を読む。形や範囲が合わなければ null */
+function parseSid_(sid) {
+  var m = /^(\d)(\d\d)(\d\d)$/.exec(String(sid || ''));
+  if (!m || +m[1] !== CONFIG.grade || CONFIG.classes.indexOf(+m[2]) < 0 || +m[3] < 1 || +m[3] > CONFIG.maxNumber) return null;
+  return { cls: String(+m[2]), no: +m[3] };
+}
 var GRACE = 60 * 1000;          // 終了時刻のあとに答えの保存を受けつける時間（通信の遅れ用）
 var ARCHIVE_AFTER = 2 * 60 * 1000;
 var SHEET = '記録';
@@ -26,10 +33,10 @@ var HEAD = ['メール', '組', '番号', '氏名', 'フォーム', '状態', '�
 function doGet(e) {
   var teacher = e && e.parameter && e.parameter.page === 'teacher';
   if (teacher && !isTeacher_()) {
-    return HtmlService.createHtmlOutput('<p style="font:16px sans-serif;padding:24px">このアカウントでは教師用画面を開けません。</p>').setTitle('動作確認用デモ');
+    return HtmlService.createHtmlOutput('<p style="font:16px sans-serif;padding:24px">このアカウントでは教師用画面を開けません。</p>').setTitle(CONFIG.title);
   }
   return HtmlService.createHtmlOutputFromFile(teacher ? 'Teacher' : 'Student')
-    .setTitle(teacher ? '動作確認用デモ｜教師用' : '動作確認用デモ（英語クイズ）')
+    .setTitle(teacher ? CONFIG.title + '｜教師用' : CONFIG.title + (CONFIG.subtitle ? '（' + CONFIG.subtitle + '）' : ''))
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
@@ -39,6 +46,10 @@ function setup() {
   var ss = book_();
   Logger.log('記録用スプレッドシート：' + ss.getUrl());
   Logger.log('教師用画面：デプロイした URL の末尾に ?page=teacher をつけて開きます。');
+  var mode = CONFIG.teacher.mode, list = String(P_().getProperty('TEACHERS') || '').trim();
+  if (mode === 'owner') Logger.log('教師用画面を開けるのは、所有者（' + owner_() + '）だけです。');
+  if (mode === 'list') Logger.log(list ? '教師用画面を開けるのは、所有者と、スクリプト プロパティ TEACHERS の ' + list.split(/[\s,]+/).length + ' 人です。' : '【まだ設定が必要です】スクリプト プロパティ TEACHERS に、ほかの先生のメールアドレスをカンマ区切りで書いてください。書くまでは所有者だけが開けます。');
+  if (mode === 'pattern') Logger.log('教師用画面を開けるのは、所有者と、同じドメインで @ より前が ' + teacherPattern_() + ' に合うアカウントです。生徒のアカウントが合わないことを、必ず生徒のアカウントで確かめてください。');
 }
 
 /* ---------- だれが開いているか ---------- */
@@ -51,10 +62,12 @@ function isTeacher_(email) {
   if (email === o) return true;
   var extra = String(P_().getProperty('TEACHERS') || '').toLowerCase().split(/[\s,]+/);
   if (extra.indexOf(email) >= 0) return true;
-  var pat = String(P_().getProperty('TEACHER_PATTERN') || '');
+  var pat = teacherPattern_();
   if (!pat) return false;
   try { return dom !== 'gmail.com' && email.split('@')[1] === dom && new RegExp(pat, 'i').test(email.split('@')[0]); } catch (e) { return false; }
 }
+/** 先生用アカウントの名前の決まり。スクリプト プロパティ TEACHER_PATTERN があればそれを、なければ school.config.mjs で pattern をえらんだときの値を使う */
+function teacherPattern_() { return String(P_().getProperty('TEACHER_PATTERN') || (CONFIG.teacher.mode === 'pattern' ? CONFIG.teacher.pattern : '') || ''); }
 function needTeacher_() { if (!isTeacher_()) throw new Error('teacher'); }
 function needStudent_() { var e = me_(); if (!e) throw new Error('login'); return e; }
 
@@ -101,14 +114,14 @@ function stuHello() {
 function stuJoin(p) {
   var email = needStudent_(), now = Date.now();
   var sid = String(p && p.sid || ''), name = String(p && p.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
-  var m = /^1(0[1-9]|11)(0[1-9]|[1-4][0-9])$/.exec(sid);
+  var m = parseSid_(sid);
   if (!m || name.length < 2) throw new Error('input');
   var a = getAtt_(email);
   if (a && a.status === 'submitted') return stuHello();
   if (!a) {
-    a = { cls: String(+m[1]), sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), joinedAt: now, updatedAt: now };
+    a = { cls: m.cls, sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), joinedAt: now, updatedAt: now };
   } else if (a.status === 'waiting') { // 待機中なら番号・氏名を直せる。あとから開いたタブが受験するタブになる
-    a.cls = String(+m[1]); a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.updatedAt = now;
+    a.cls = m.cls; a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.updatedAt = now;
   }
   setJ_('a:' + email, a);
   C_().put('hb:' + email, String(now), 21600);
@@ -191,20 +204,20 @@ function stuResult() {
 /* ---------- 教師の API ---------- */
 function tchBoot() {
   needTeacher_();
-  return { now: Date.now(), email: me_(), key: KEY, classes: CLASSES, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
+  return { now: Date.now(), email: me_(), key: KEY, classes: classes_(), sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
 }
 
 /** 実施タブ用：全クラスの設定と人数、指定したクラスの受験データ */
 function tchPoll(cls) {
   needTeacher_();
   var now = Date.now(), all = P_().getProperties(), sessions = {}, live = [], unlock = {};
-  CLASSES.forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  classes_().forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
     else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
   });
   // 時間切れのクラスを終了にする／終了から2分たったクラスの記録をスプレッドシートへ移す
-  CLASSES.forEach(function (c) {
+  classes_().forEach(function (c) {
     var s = sessions[c];
     if (s.state === 'open' && now >= s.endAt) { s.state = 'closed'; putSession_(c, s); }
   });
@@ -222,7 +235,7 @@ function tchPoll(cls) {
 function tchAll() {
   needTeacher_();
   var now = Date.now(), all = P_().getProperties(), sessions = {}, unlock = {}, live = [];
-  CLASSES.forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  classes_().forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
     else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
@@ -242,7 +255,7 @@ function slim_(a, hb, unlock, s) {
 function tchAct(cls, act, arg) {
   needTeacher_();
   cls = String(cls);
-  if (CLASSES.indexOf(cls) < 0) throw new Error('cls');
+  if (classes_().indexOf(cls) < 0) throw new Error('cls');
   var lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     var s = getJ_('s:' + cls) || { state: 'idle' }, now = Date.now();
@@ -282,7 +295,7 @@ function book_() {
   var id = P_().getProperty('SHEET_ID'), ss = null;
   if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
   if (!ss) {
-    ss = SpreadsheetApp.create('動作確認用デモ_記録');
+    ss = SpreadsheetApp.create(CONFIG.title + '_記録');
     P_().setProperty('SHEET_ID', ss.getId());
   }
   var sh = ss.getSheetByName(SHEET);

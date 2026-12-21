@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="google" content="notranslate">
 <meta name="robots" content="noindex, nofollow">
-<title>動作確認用デモ（英語クイズ）</title>
+<title>@@TITLE_FULL@@</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Material+Symbols+Outlined&display=block" rel="stylesheet">
 <style>
@@ -17,18 +17,18 @@
 <body>
 <!-- ⓪ 読みこみ中 -->
 <main class="wrap" id="boot">
-  <div class="card"><h1>動作確認用デモ　英語クイズ</h1><p class="lead" id="bootMsg">読みこんでいます…</p></div>
+  <div class="card"><h1>@@TITLE@@　@@SUBTITLE@@</h1><p class="lead" id="bootMsg">読みこんでいます…</p></div>
 </main>
 
 <!-- ① 番号と氏名 -->
 <main class="wrap hide" id="login">
   <div class="card">
-        <h1 style="margin-top:10px">動作確認用デモ　英語クイズ</h1>
-    <p class="lead">動作確認用のデモです。成績には関係ありません。100点満点・全10問。試験時間は先生が決めます（めやす10分）。</p>
+        <h1 style="margin-top:10px">@@TITLE@@　@@SUBTITLE@@</h1>
+    <p class="lead">@@LEAD@@</p>
     <p class="acct"><span class="mi">account_circle</span><span id="acct" class="en"></span></p>
     <form id="loginForm" autocomplete="off">
       <label class="f" for="sid">自分の番号（5けた）</label>
-      <input class="t en" id="sid" inputmode="numeric" maxlength="5" placeholder="例：1年2組34番 → 10234" autocomplete="off" required>
+      <input class="t en" id="sid" inputmode="numeric" maxlength="5" placeholder="例：@@GRADE@@年2組34番 → @@GRADE@@0234" autocomplete="off" required>
       <label class="f" for="nm">氏名</label>
       <input class="t" id="nm" maxlength="30" placeholder="例：山田 太郎" autocomplete="off" required>
       <p class="err" id="loginErr"></p>

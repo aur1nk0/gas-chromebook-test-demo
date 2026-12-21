@@ -5,6 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+import config from "./school.config.mjs";
+import { problems, undecided } from "./check-config.mjs";
+{ const p = problems(); if (p.length) throw new Error("school.config.mjs を直してください：\n" + p.join("\n")); }
+const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const TOKENS = { TITLE: config.title, SUBTITLE: config.subtitle || "", TITLE_FULL: config.title + (config.subtitle ? `（${config.subtitle}）` : ""), LEAD: config.lead || "", GRADE: config.grade, MINUTES: config.defaultMinutes };
 const SRC = path.join(here, "src"), CL = path.join(SRC, "client"), SH = path.join(here, "shared"), OUT = path.join(here, "dist");
 const read = (p) => fs.readFileSync(p, "utf8");
 const mod = { bank: path.join(CL, "bank.js"), result: path.join(SH, "result.js"), ruby: path.join(SH, "ruby.js"), store: path.join(CL, "store.js"), student: path.join(CL, "student.js"), teacher: path.join(CL, "teacher.js") };
@@ -24,7 +29,8 @@ function wrap(name, pub) {
 function page(tpl, css, mods, pub) {
   let js = mods.map((m) => wrap(m, pub)).join("\n");
   if (/<\/script/i.test(js)) js = js.replace(/<\/script/gi, "<\\/script");
-  return read(path.join(CL, tpl)).replace("@@CSS@@", () => css).replace("@@JS@@", () => js);
+  const html = read(path.join(CL, tpl)).replace(/@@([A-Z_]+)@@/g, (m, k) => (k in TOKENS ? escH(TOKENS[k]) : m)); // 題・学年などを設定の値にする
+  return html.replace("@@CSS@@", () => css).replace("@@JS@@", () => js);
 }
 
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT);
@@ -34,8 +40,10 @@ fs.writeFileSync(path.join(OUT, "Teacher.html"), page("teacher.html", css + "\n"
 fs.copyFileSync(path.join(SRC, "Code.gs"), path.join(OUT, "Code.gs"));
 fs.copyFileSync(path.join(SRC, "Data.gs"), path.join(OUT, "Data.gs"));
 fs.writeFileSync(path.join(OUT, "appsscript.json"), JSON.stringify({
-  timeZone: "Asia/Tokyo", dependencies: {}, exceptionLogging: "STACKDRIVER", runtimeVersion: "V8",
+  timeZone: config.timeZone || "Asia/Tokyo", dependencies: {}, exceptionLogging: "STACKDRIVER", runtimeVersion: "V8",
   oauthScopes: ["https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/spreadsheets"],
-  webapp: { executeAs: "USER_DEPLOYING", access: "DOMAIN" },
+  webapp: { executeAs: "USER_DEPLOYING", access: config.access },
 }, null, 2) + "\n");
 for (const f of fs.readdirSync(OUT)) console.log(f.padEnd(16), (fs.statSync(path.join(OUT, f)).size / 1024).toFixed(1) + " KB");
+{ const u = undecided(); if (u.length) { console.log("\nまだ決めていない設定があります（docs/setup-questions.md の質問を、おすすめと理由つきで作成者に尋ねてください）："); for (const x of u) console.log("  ・" + x); if (process.argv.includes("--strict")) process.exit(1); } }
+

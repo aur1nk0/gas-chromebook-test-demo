@@ -1,5 +1,5 @@
 /* =========================================================
-   動作確認用デモ：生徒の画面（GAS 版）
+   生徒の画面（GAS 版）
    流れ：番号・氏名 → 全画面で待機 → 先生の開始で一斉に開始 → 提出 → 先生の返却で結果を表示
    受験記録は学校の Google アカウントごとに1つ（読みこみ直しても続きから）。
    先生が「画面ロック」をオンにしていると、試験画面からはなれた時点で画面がロックされ、
@@ -7,7 +7,7 @@
    問題は先生が開始したときにサーバーから受け取る（それまで端末には問題文がない）。
    答えは端末にも保存し、送れなかった分は開き直したときに送る。受験できるのは最後に開いたタブ1つだけ。
    ========================================================= */
-import { PARTS } from "./bank.js";
+import { PARTS, CONFIG } from "./bank.js";
 import * as S from "./store.js";
 import { renderResult } from "./result.js";
 
@@ -109,15 +109,15 @@ function onState(r, p) {
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const sid = $("#sid").value.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248)), name = $("#nm").value.trim().replace(/\s+/g, " ");
-  const m = /^1(0[1-9]|11)(0[1-9]|[1-4][0-9])$/.exec(sid);
-  if (!m) return ($("#loginErr").textContent = "番号は「1 ＋ 組（01〜09）＋ 出席番号（01〜49）」の5けたです。例：1年2組34番 → 10234");
+  const m = /^(\d)(\d\d)(\d\d)$/.exec(sid), okSid = m && +m[1] === CONFIG.grade && CONFIG.classes.includes(+m[2]) && +m[3] >= 1 && +m[3] <= CONFIG.maxNumber;
+  if (!okSid) return ($("#loginErr").textContent = `番号は「${CONFIG.grade} ＋ 組（2けた）＋ 出席番号（2けた）」の5けたです。例：${CONFIG.grade}年2組34番 → ${CONFIG.grade}0234`);
   if (name.length < 2) return ($("#loginErr").textContent = "氏名を入力してください。");
-  me = { ...me, sid, name, cls: String(+m[1]) }; $("#loginErr").textContent = "";
+  me = { ...me, sid, name, cls: String(+m[2]) }; $("#loginErr").textContent = "";
   toReady();
 });
 function toReady() {
   phase = "ready"; show("ready");
-  $("#readyWho").innerHTML = `1年${me.cls}組 ${+me.sid.slice(3)}番　<span class="noruby">${esc(me.name)}</span> さん`; // 氏名にはルビを付けない
+  $("#readyWho").innerHTML = `${CONFIG.grade}年${me.cls}組 ${+me.sid.slice(3)}番　<span class="noruby">${esc(me.name)}</span> さん`; // 氏名にはルビを付けない
   $("#readyMsg").textContent = "";
 }
 $("#backBtn").addEventListener("click", () => { phase = "login"; show("login"); $("#sid").value = me.sid || ""; $("#nm").value = me.name || ""; });
