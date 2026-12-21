@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>動作確認用デモ｜教師用</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Material+Symbols+Outlined&display=block" rel="stylesheet">
+<style>
+@@CSS@@
+#lockSw.on { background: var(--pri); color: #fff; box-shadow: none; }
+.lockrow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+.lockrow .note { flex:1; min-width:240px; }
+.neterr { background: var(--bad-weak); color: var(--bad); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<header class="thead">
+  <b>動作確認用デモ　教師用</b>
+  <nav class="ttabs hide" id="tabs">
+    <button data-tab="run" class="on"><span class="mi">play_circle</span>実施</button>
+    <button data-tab="scores"><span class="mi">table_rows</span>成績</button>
+    <button data-tab="stats"><span class="mi">monitoring</span>分析</button>
+  </nav>
+  <span class="sp"></span><a class="btn ghost sm hide" id="sheet" target="_blank" rel="noopener"><span class="mi">table_view</span>記録のスプレッドシート</a><span class="note" id="user"></span>
+</header>
+
+<main class="twrap">
+  <section class="card gate" id="gate"><h1>教師用画面</h1><p class="lead" id="gateMsg">読みこんでいます…</p></section>
+
+  <section id="run" class="hide">
+    <p class="neterr hide" id="netErr"><span class="mi">wifi_off</span>サーバーから最新の状況を読みこめませんでした。自動でやり直しています。</p>
+    <div class="clsrow" id="clsRow"></div>
+    <div class="card">
+      <div class="ctl">
+        <div><h2 id="runTitle"></h2><p class="lead" id="runState"></p></div>
+        <div class="bigtime en" id="runTime"></div>
+      </div>
+      <div class="ctl2">
+        <label>試験時間 <input class="t en" id="dur" type="number" min="5" max="60" value="10"> 分</label>
+        <label>出題フォーム <select class="t" id="form"></select></label>
+        <span class="sp"></span>
+        <button class="btn" id="start"><span class="mi">play_arrow</span>開始する</button>
+        <button class="btn ghost hide" id="plus"><span class="mi">add</span>1分のばす</button>
+        <button class="btn danger hide" id="stop"><span class="mi">stop</span>終了する</button>
+        <button class="btn soft hide" id="release"><span class="mi">assignment_return</span>結果を返却する</button>
+        <button class="btn ghost hide" id="reset">やり直せる状態にもどす</button>
+      </div>
+      <div class="lockrow"><button class="btn ghost" id="lockSw" aria-pressed="false"><span class="mi">lock</span><span id="lockSwTx">画面ロック：オフ</span></button><span class="note" id="lockNote"></span><button class="btn soft hide" id="unlockAll"></button></div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="card"><h2>生徒の状況</h2><p class="lead">行を押すと、記録された操作の内容と時刻を確認できます。</p><div class="tscroll"><table class="tb" id="runTable"></table></div></div>
+  </section>
+
+  <section id="scores" class="hide">
+    <div class="card"><div class="ctl"><div><h2>成績一覧</h2><p class="lead">氏名を押すと、その生徒に返却される結果画面を確認できます。</p></div>
+      <div class="row"><select class="t" id="scCls" style="width:auto"></select><button class="btn ghost" id="csv"><span class="mi">download</span>CSVで保存</button></div></div>
+      <div class="tscroll"><table class="tb" id="scTable"></table></div></div>
+  </section>
+
+  <section id="stats" class="hide"></section>
+</main>
+<div class="modal hide" id="view"><div class="viewbox"><button class="btn ghost sm" id="viewClose"><span class="mi">close</span>閉じる</button><div id="viewBody"></div></div></div>
+<script>
+@@JS@@
+</script>
+</body>
+</html>

@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ja" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>動作確認用デモ｜教師用</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Material+Symbols+Outlined&display=block" rel="stylesheet">
+<style>
+/* 動作確認用デモ 共通スタイル */
+:root {
+  --ink: #1c2733; --sub: #5b6876; --line: #d9dfe6; --bg: #f3f5f8; --card: #fff;
+  --pri: #1d5fbf; --pri-weak: #e6eefb; --ok: #1a7f4e; --ok-weak: #e3f4ea; --warn: #a8690a; --warn-weak: #fdf1dc; --bad: #c0392b; --bad-weak: #fbe6e3;
+  --r: 12px; --font: "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; --en: "Atkinson Hyperlegible", "Segoe UI", Roboto, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); color: var(--ink); background: var(--bg); line-height: 1.7; font-size: 16px; -webkit-text-size-adjust: 100%; }
+body.lock { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+h1, h2, h3 { line-height: 1.35; margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.mi { font-family: "Material Symbols Outlined"; font-size: 1.25em; line-height: 1; vertical-align: -0.22em; font-feature-settings: "liga"; }
+.en { font-family: var(--en); letter-spacing: 0.01em; }
+.hide { display: none !important; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+.card { background: var(--card); border-radius: var(--r); padding: 28px; box-shadow: 0 1px 2px rgba(20, 30, 45, .06), 0 6px 20px rgba(20, 30, 45, .05); }
+.card + .card { margin-top: 20px; }
+.lead { color: var(--sub); margin: 8px 0 0; }
+.btn { border: 0; border-radius: 10px; padding: 12px 22px; background: var(--pri); color: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.btn:disabled { background: #b8c2cf; cursor: default; }
+.btn.ghost { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.btn.soft { background: var(--pri-weak); color: var(--pri); }
+.btn.danger { background: var(--bad); }
+.btn.sm { padding: 6px 12px; font-size: 14px; border-radius: 8px; }
+.btn:focus-visible, .choice:focus-visible, .tok:focus-visible, .nav button:focus-visible { outline: 3px solid #8db4f0; outline-offset: 2px; }
+label.f { display: block; font-weight: 700; margin: 18px 0 6px; }
+input.t, select.t { width: 100%; font: inherit; padding: 12px 14px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); }
+input.t:focus, select.t:focus { outline: 3px solid #8db4f0; border-color: var(--pri); }
+.note { font-size: 14px; color: var(--sub); }
+.err { color: var(--bad); font-weight: 700; min-height: 1.7em; margin: 10px 0 0; }
+.rules { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.rules li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; align-items: start; }
+.rules .mi { color: var(--pri); font-size: 22px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: #e9edf2; color: var(--sub); white-space: nowrap; }
+.pill.ok { background: var(--ok-weak); color: var(--ok); } .pill.warn { background: var(--warn-weak); color: var(--warn); } .pill.bad { background: var(--bad-weak); color: var(--bad); } .pill.pri { background: var(--pri-weak); color: var(--pri); }
+
+/* ---------- 試験画面 ---------- */
+#test { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); }
+.bar { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: #fff; box-shadow: 0 1px 0 var(--line); }
+.bar .who { font-size: 14px; color: var(--sub); }
+.bar .sp { flex: 1; }
+.timer { font-family: var(--en); font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 700; padding: 2px 14px; border-radius: 10px; background: #eef1f5; }
+.timer.low { background: var(--bad-weak); color: var(--bad); }
+.stage { overflow: auto; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 20px; align-items: start; }
+.qcard { background: #fff; border-radius: var(--r); padding: 26px 30px 30px; min-height: 380px; box-shadow: 0 1px 2px rgba(20, 30, 45, .06); }
+.qhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qhead h2 { font-size: 18px; }
+.qlead { color: var(--sub); margin: 6px 0 18px; font-size: 15px; }
+.qja { font-size: 17px; margin: 0 0 10px; }
+.qtext { font-family: var(--en); font-size: 25px; line-height: 1.6; margin: 0 0 22px; word-break: break-word; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choices.col1 { grid-template-columns: 1fr; }
+.choice { display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px 16px; border-radius: 10px; border: 0; background: #f1f4f8; font-size: 20px; }
+.choice .k { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; color: var(--sub); font-family: var(--en); }
+.choice.on { background: var(--pri); color: #fff; } .choice.on .k { color: var(--pri); }
+.choice.ja { font-size: 17px; }
+.choice .ck { flex: none; font-size: 26px; color: var(--sub); } .choice.on .ck { color: #fff; }
+.kin { display: flex; align-items: center; min-height: 58px; padding: 10px 16px; border-radius: 10px; background: #f1f4f8; font-family: var(--en); font-size: 24px; white-space: pre-wrap; word-break: break-all; cursor: text; }
+.kin.focus { background: #fff; box-shadow: inset 0 0 0 2.5px var(--pri); }
+.kin .ph { color: #9aa6b3; font-family: var(--font); font-size: 16px; }
+.caret { display: inline-block; width: 2px; height: 1.2em; background: var(--pri); margin: 0 -1px; animation: blink 1s steps(1) infinite; vertical-align: -0.2em; }
+@keyframes blink { 50% { opacity: 0; } }
+.keys { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.keys button { min-width: 46px; height: 42px; border-radius: 8px; border: 0; background: #e6eaf0; font-family: var(--en); font-size: 20px; font-weight: 700; }
+.keys .note { margin-left: 6px; }
+.built { min-height: 62px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 10px; background: #f1f4f8; margin-bottom: 14px; }
+.built .tail { font-family: var(--en); font-size: 24px; font-weight: 700; }
+.pool { display: flex; flex-wrap: wrap; gap: 10px; min-height: 50px; }
+.tok { border: 0; border-radius: 9px; padding: 8px 16px; background: var(--pri-weak); color: #123f86; font-family: var(--en); font-size: 21px; }
+.built .tok { background: var(--pri); color: #fff; }
+.passage { font-family: var(--en); font-size: 19px; line-height: 1.85; background: #f7f8fa; border-radius: 10px; padding: 16px 20px; margin: 0 0 8px; }
+.passage u { text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
+.gloss { font-size: 13.5px; color: var(--sub); margin: 0 0 18px; }
+.qgloss { display: flex; gap: 8px; align-items: flex-start; margin: 18px 0 0; padding: 10px 14px; background: var(--soft, #f4f5f7); border-radius: 10px; }
+.qgloss .mi { font-size: 18px; margin-top: 4px; } .gsep { display: inline-block; width: 1.2em; }
+.side { background: #fff; border-radius: var(--r); padding: 16px; box-shadow: 0 1px 2px rgba(20, 30, 45, .06); position: sticky; top: 0; }
+.side h3 { font-size: 13px; color: var(--sub); margin: 12px 0 6px; font-weight: 700; } .side h3:first-child { margin-top: 0; }
+.nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.nav button { height: 34px; border-radius: 8px; border: 0; background: #eef1f5; font-family: var(--en); font-size: 14px; color: var(--sub); position: relative; }
+.nav button.done { background: #cfe0f8; color: #123f86; font-weight: 700; }
+.nav button.cur { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.nav button.flag::after { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #e08a00; }
+.legend { font-size: 12.5px; color: var(--sub); margin-top: 12px; display: grid; gap: 2px; }
+.foot { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: #fff; box-shadow: 0 -1px 0 var(--line); }
+.foot .sp { flex: 1; }
+.wm { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: .04; font-family: var(--en); font-size: 30px; font-weight: 700; display: grid; grid-template-columns: repeat(4, 1fr); align-content: space-around; justify-items: center; transform: rotate(-18deg) scale(1.3); }
+.cover { position: fixed; inset: 0; z-index: 50; background: #16202c; color: #fff; display: grid; place-items: center; text-align: center; padding: 24px; }
+.cover > div > .mi { font-size: 56px; color: #ffcf66; }
+.cover h2 { font-size: 26px; margin: 12px 0 8px; } .cover p { color: #c9d3de; margin: 0 0 22px; }
+.modal { position: fixed; inset: 0; z-index: 40; background: rgba(22, 32, 44, .55); display: grid; place-items: center; padding: 20px; }
+.modal .card { max-width: 520px; width: 100%; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+
+/* ---------- 結果ダッシュボード ---------- */
+.score { display: flex; align-items: baseline; gap: 8px; }
+.score b { font-family: var(--en); font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; } .score span { color: var(--sub); font-size: 18px; }
+.bars { display: grid; gap: 12px; margin-top: 16px; }
+.barrow { display: grid; grid-template-columns: minmax(0, 15em) 1fr 4.2em; gap: 12px; align-items: center; font-size: 15px; }
+.track { height: 14px; border-radius: 7px; background: #e9edf2; overflow: hidden; } .track i { display: block; height: 100%; border-radius: 7px; background: var(--pri); }
+.track i.mid { background: #d18a12; } .track i.low { background: var(--bad); }
+.barrow .v { text-align: right; font-family: var(--en); font-variant-numeric: tabular-nums; font-weight: 700; }
+.rev { display: grid; gap: 14px; margin-top: 16px; }
+.revitem { background: #f7f8fa; border-radius: 10px; padding: 14px 18px; }
+.revitem .top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--sub); }
+.revitem .q { font-family: var(--en); font-size: 18px; margin: 6px 0 4px; }
+.revitem dl { display: grid; grid-template-columns: 6.5em 1fr; gap: 2px 10px; margin: 6px 0 0; font-size: 15px; } .revitem dt { color: var(--sub); } .revitem dd { margin: 0; }
+.revitem dd.a { font-family: var(--en); font-size: 17px; }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 0; }
+.tabs button { border: 0; border-radius: 999px; padding: 6px 16px; background: #e9edf2; color: var(--sub); font-weight: 700; font-size: 14px; } .tabs button.on { background: var(--ink); color: #fff; }
+@media (max-width: 860px) { .stage { grid-template-columns: 1fr; } .side { position: static; } .choices { grid-template-columns: 1fr; } .barrow { grid-template-columns: 1fr 3.6em; } .barrow .track { grid-column: 1 / -1; order: 3; } }
+@media print { body.lock * { display: none !important; } }
+
+.spk { flex: none; margin-right: 10px; font-family: var(--en); font-weight: 700; color: var(--sub); }
+.qtext.ctx { margin: 10px 0 14px; padding-left: 16px; }
+
+.shift { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: #eef3fb; font-size: 15px; }
+.shift .mi { flex: none; font-size: 26px; color: var(--pri, #2b59b5); }
+
+/* ルビ（ふりがな） */
+rt { font-size: max(0.5em, 9px); line-height: 1.15; font-weight: 400; letter-spacing: 0; user-select: none; }
+ruby { ruby-align: center; }
+.qlead, .note, .gloss, .lead, .qja { line-height: 2.1; }
+
+.thead { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: 10px 24px; background: #fff; box-shadow: 0 1px 0 var(--line); }
+.thead .sp, .ctl2 .sp { flex: 1; }
+.ttabs { display: flex; gap: 4px; margin-left: 16px; }
+.ttabs button { border: 0; background: none; padding: 8px 14px; border-radius: 8px; font-weight: 700; color: var(--sub); display: inline-flex; gap: 6px; align-items: center; }
+.ttabs button.on { background: var(--ink); color: #fff; }
+.twrap { max-width: 1180px; margin: 0 auto; padding: 24px 24px 80px; }
+.gate { max-width: 560px; margin: 40px auto; }
+.clsrow { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; margin-bottom: 16px; }
+.clsrow button { border: 0; background: #fff; border-radius: 10px; padding: 10px 6px; text-align: center; box-shadow: 0 1px 2px rgba(20, 30, 45, .06); }
+.clsrow button b { display: block; font-size: 17px; } .clsrow button small { color: var(--sub); font-size: 12px; }
+.clsrow button.on { background: var(--ink); color: #fff; } .clsrow button.on small { color: #c9d3de; }
+.ctl { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.ctl2 { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+.ctl2 label { font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+.ctl2 input.t { width: 84px; padding: 8px 10px; } .ctl2 select.t { width: auto; padding: 8px 10px; }
+.bigtime { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 20px; }
+.kpi { background: #f4f6f9; border-radius: 10px; padding: 12px 16px; } .kpi small { color: var(--sub); display: block; font-size: 13px; } .kpi b { font-family: var(--en); font-size: 26px; font-variant-numeric: tabular-nums; }
+.tscroll { overflow-x: auto; margin-top: 14px; }
+.tb { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.tb th { text-align: left; font-size: 12.5px; color: var(--sub); font-weight: 700; padding: 8px 10px; border-bottom: 1.5px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: #fff; }
+.tb td { padding: 9px 10px; border-bottom: 1px solid #eceff3; vertical-align: middle; white-space: nowrap; }
+.tb td.n, .tb th.n { text-align: right; font-family: var(--en); font-variant-numeric: tabular-nums; }
+.tb tr.click { cursor: pointer; } .tb tr.click:hover td { background: #f7f9fc; }
+.tb tr.log td { background: #f7f8fa; white-space: normal; padding: 12px 16px; }
+.loglist { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.loglist li { display: grid; grid-template-columns: 6.5em 5em 1fr; gap: 10px; } .loglist time { font-family: var(--en); color: var(--sub); }
+.prog { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: #e9edf2; vertical-align: middle; margin-right: 8px; overflow: hidden; } .prog i { display: block; height: 100%; background: var(--pri); }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--pri); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.viewbox { background: var(--bg); border-radius: 14px; max-width: 800px; width: 100%; max-height: 92vh; overflow: auto; padding: 16px; } .viewbox #viewBody { margin-top: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; } .grid2 .card + .card { margin-top: 0; }
+.hist { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; align-items: end; height: 170px; margin-top: 18px; }
+.hist div { display: grid; grid-template-rows: 1fr auto; height: 100%; text-align: center; font-size: 12px; color: var(--sub); }
+.hist i { display: block; align-self: end; background: var(--pri); border-radius: 5px 5px 0 0; min-height: 2px; position: relative; }
+.hist i span { position: absolute; top: -18px; left: 0; right: 0; font-style: normal; font-family: var(--en); font-weight: 700; color: var(--ink); }
+.heat { font-family: var(--en); font-variant-numeric: tabular-nums; text-align: center !important; border-radius: 0; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } .clsrow { grid-template-columns: repeat(5, 1fr); } }
+
+#lockSw.on { background: var(--pri); color: #fff; box-shadow: none; }
+.lockrow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+.lockrow .note { flex:1; min-width:240px; }
+.neterr { background: var(--bad-weak); color: var(--bad); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<header class="thead">
+  <b>動作確認用デモ　教師用</b>
+  <nav class="ttabs hide" id="tabs">
+    <button data-tab="run" class="on"><span class="mi">play_circle</span>実施</button>
+    <button data-tab="scores"><span class="mi">table_rows</span>成績</button>
+    <button data-tab="stats"><span class="mi">monitoring</span>分析</button>
+  </nav>
+  <span class="sp"></span><a class="btn ghost sm hide" id="sheet" target="_blank" rel="noopener"><span class="mi">table_view</span>記録のスプレッドシート</a><span class="note" id="user"></span>
+</header>
+
+<main class="twrap">
+  <section class="card gate" id="gate"><h1>教師用画面</h1><p class="lead" id="gateMsg">読みこんでいます…</p></section>
+
+  <section id="run" class="hide">
+    <p class="neterr hide" id="netErr"><span class="mi">wifi_off</span>サーバーから最新の状況を読みこめませんでした。自動でやり直しています。</p>
+    <div class="clsrow" id="clsRow"></div>
+    <div class="card">
+      <div class="ctl">
+        <div><h2 id="runTitle"></h2><p class="lead" id="runState"></p></div>
+        <div class="bigtime en" id="runTime"></div>
+      </div>
+      <div class="ctl2">
+        <label>試験時間 <input class="t en" id="dur" type="number" min="5" max="60" value="10"> 分</label>
+        <label>出題フォーム <select class="t" id="form"></select></label>
+        <span class="sp"></span>
+        <button class="btn" id="start"><span class="mi">play_arrow</span>開始する</button>
+        <button class="btn ghost hide" id="plus"><span class="mi">add</span>1分のばす</button>
+        <button class="btn danger hide" id="stop"><span class="mi">stop</span>終了する</button>
+        <button class="btn soft hide" id="release"><span class="mi">assignment_return</span>結果を返却する</button>
+        <button class="btn ghost hide" id="reset">やり直せる状態にもどす</button>
+      </div>
+      <div class="lockrow"><button class="btn ghost" id="lockSw" aria-pressed="false"><span class="mi">lock</span><span id="lockSwTx">画面ロック：オフ</span></button><span class="note" id="lockNote"></span><button class="btn soft hide" id="unlockAll"></button></div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+    <div class="card"><h2>生徒の状況</h2><p class="lead">行を押すと、記録された操作の内容と時刻を確認できます。</p><div class="tscroll"><table class="tb" id="runTable"></table></div></div>
+  </section>
+
+  <section id="scores" class="hide">
+    <div class="card"><div class="ctl"><div><h2>成績一覧</h2><p class="lead">氏名を押すと、その生徒に返却される結果画面を確認できます。</p></div>
+      <div class="row"><select class="t" id="scCls" style="width:auto"></select><button class="btn ghost" id="csv"><span class="mi">download</span>CSVで保存</button></div></div>
+      <div class="tscroll"><table class="tb" id="scTable"></table></div></div>
+  </section>
+
+  <section id="stats" class="hide"></section>
+</main>
+<div class="modal hide" id="view"><div class="viewbox"><button class="btn ghost sm" id="viewClose"><span class="mi">close</span>閉じる</button><div id="viewBody"></div></div></div>
+<script>
+const M_bank = (() => {
+// 自動生成（questions.mjs）
+const DOMAINS={"D1":"動物","D2":"世界と日本","D3":"スポーツ","D7":"読解"};
+const PARTS=[{"id":"A","title":"正しい文を見分ける","lead":"4つの英文のうち、内容が正しいものを「すべて」選びましょう。正しい文は1つとはかぎりません。すべて合って正解です。","pts":10},{"id":"B","title":"語句を補う","lead":"（　　）に入る語句を、選択肢から1つ選びましょう。","pts":10},{"id":"C","title":"語句を並べかえる","lead":"Bの答えに合うように、語句を順番にえらんでAの文を作りましょう。使わない語句が1つまじっています。","pts":10},{"id":"D","title":"英文を組み立てる","lead":"指示にしたがって、語句を順番にえらんで英文を作りましょう。使わない語句が3つまじっています。","pts":10},{"id":"E","title":"英文を読む","lead":"英文を読んで、質問に答えましょう。","pts":10}];
+const DOM_PTS={"D1":30,"D2":20,"D3":20,"D7":30};
+const FORMS={"1":{"items":[{"id":"F1-A1","slot":"A1","part":"A","dom":"D1","pts":10,"ja":"","type":"multi","q":"","choices":["A mouse is a big animal.","A spider has eight legs.","Penguins can fly.","Whales live in the sea."],"gloss":"spider：クモ　legs：足　whales：クジラ　sea：海　penguins：ペンギン　fly：飛ぶ　mouse：ネズミ"},{"id":"F1-A2","slot":"A2","part":"A","dom":"D2","pts":10,"ja":"","type":"multi","q":"","choices":["A week has seven days.","Australia is in Europe.","Canada is a big country.","Mt. Fuji is in Hokkaido."],"gloss":"week：週　country：国　Mt. Fuji：富士山　Europe：ヨーロッパ"},{"id":"F1-B1","slot":"B1","part":"B","dom":"D1","pts":10,"ja":"","type":"single","q":"（　　） have long noses. They are very big.","choices":["Cats","Dogs","Elephants","Koalas","Mice","Rabbits"],"gloss":"noses：鼻"},{"id":"F1-B2","slot":"B2","part":"B","dom":"D3","pts":10,"ja":"","type":"single","q":"A soccer team has （　　） players on the field.","choices":["eleven","fifteen","five","nine","seven","six"],"gloss":"team：チーム　players：選手　field：フィールド（試合をする場所）"},{"id":"F1-C1","slot":"C1","part":"C","dom":"D2","pts":10,"ja":"","type":"order","q":"","ctx":"The capital of Japan is Tokyo.","tokens":["capital","is","Japan","of","the","What","Who"],"tail":"?","gloss":"capital：首都"},{"id":"F1-C2","slot":"C2","part":"C","dom":"D3","pts":10,"ja":"","type":"order","q":"","ctx":"A basketball team has five players on the court.","tokens":["a","basketball","does","has","have","How","many","players","team"],"tail":"?","gloss":"players：選手　court：コート"},{"id":"F1-D1","slot":"D1","part":"D","dom":"D1","pts":10,"ja":"","type":"order","q":"A: （　　　　　）　B: Yes, they can. They can swim very well.　Bの答えに合うAの質問を作りましょう。","tokens":["Are","Can","Do","penguins","swim","swims"],"tail":"?","gloss":"penguins：ペンギン　swim：泳ぐ"},{"id":"F1-E1","slot":"E1","part":"E","dom":"D7","pts":10,"ja":"","type":"single","q":"下線部の they は、だれ（何）を指していますか。","choices":["Australia","koalas","the leaves","twenty hours"]},{"id":"F1-E2","slot":"E2","part":"E","dom":"D7","pts":10,"ja":"","type":"order","q":"How long do koalas sleep a day?　〔 They で始まる英文で答えましょう。使わない語句が3つまじっています 〕","tokens":["a","about","day","hours","It","minutes","sleep","sleeps","They","twenty"],"tail":"."},{"id":"F1-E3","slot":"E3","part":"E","dom":"D7","pts":10,"ja":"","type":"multi","q":"Choose ALL the true sentences.（本文の内容に合う文をすべて選ぶ）","choices":["A baby koala stays in its mother's pouch for about six months.","Koalas drink a lot of water.","Koalas eat eucalyptus leaves.","Koalas live in Australia.","Koalas sleep about ten hours a day."],"gloss":"true：本当の、正しい　sentences：文　a lot of：たくさんの"}],"passage":"Koalas live in Australia. They sleep about twenty hours a day. They eat eucalyptus leaves. Koalas don't drink much water, because [[they]] get water from the leaves. A baby koala stays in its mother's pouch for about six months.","gloss":"koalas：コアラ　eucalyptus：ユーカリ　leaves：葉（leaf の複数形）　much：たくさんの　because：～なので　get：手に入れる　baby：赤ちゃん　stays：いる、とどまる　pouch：（おなかの）ふくろ　months：月（期間）"}};
+
+return { DOMAINS, PARTS, DOM_PTS, FORMS };
+})();
+
+const M_store = (() => {
+/* =========================================================
+   サーバー（GAS）とのやり取り
+   - GAS の上では google.script.run を使う
+   - ローカルの確認用サーバー（gas/local/server.mjs）では /rpc/関数名 に送る（?as=メール で生徒を切りかえる）
+   ========================================================= */
+const IN_GAS = typeof google !== "undefined" && google.script && google.script.run;
+const AS = new URLSearchParams(location.search).get("as") || "";
+
+function call(fn, args) {
+  if (IN_GAS) return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
+  return fetch("/rpc/" + fn, { method: "POST", headers: { "Content-Type": "application/json", "X-As": AS }, body: JSON.stringify(args) })
+    .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t); })));
+}
+
+/* サーバー時刻とのずれ。往復がいちばん短かったときの値を使う（端末の時計がずれていても、全員が同じ残り時間になる） */
+let offset = 0, bestRtt = Infinity;
+const now = () => Date.now() + offset;
+async function rpc(fn, ...args) {
+  const t0 = Date.now(), r = await call(fn, args), t1 = Date.now();
+  if (r && r.now && t1 - t0 <= bestRtt) { bestRtt = t1 - t0; offset = r.now - (t0 + t1) / 2; }
+  return r;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+return { now, rpc, sleep };
+})();
+
+const M_result = (() => {
+/* 採点と、結果ダッシュボードの表示（生徒・教師の両方で使う） */
+const { DOMAINS, PARTS, DOM_PTS } = M_bank;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const norm = (s) => String(s ?? "").replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").replace(/\s+([.?!,])/g, "$1").trim();
+/* 入力式の答えの表記ゆれ：測りたい力に関係しないちがいだけをそろえてから、答え全体を正答と比べる
+   （空白の数、曲がったアポストロフィ、最後の句読点、短縮形 n't ⇔ not）。答えの一部だけが合っていても正解にはしない */
+const ntext = (s) => norm(s).replace(/^[\s.?!,]+|[\s.?!,]+$/g, "").replace(/\b(c)an't\b/gi, "$1an not").replace(/\b(c)annot\b/gi, "$1an not").replace(/\b([A-Za-z]+)n't\b/g, "$1 not").replace(/\s+/g, " ");
+const loose = (s) => norm(s).toLowerCase().replace(/[.?!,]/g, "").replace(/\s+/g, " ").trim();
+
+/* 1人分を採点する。key は { 問題ID: { a:[正答…], ex, ref } } */
+function grade(att, F, key) {
+  const dom = {}, part = {}, list = []; let score = 0;
+  for (const it of F.items) {
+    const k = key[it.id]; let raw = att.answers?.[it.id];
+    if (Array.isArray(raw)) raw = it.type === "order" ? raw.map((ix) => it.tokens[ix]).join(" ") : [...raw].sort().join(" | "); // 並べかえ（未提出で時間切れ）／すべて選ぶ
+    const ans = norm(raw); let got = 0;
+    if (ans) {
+      if (it.type === "single") got = k.a.some((x) => norm(x) === ans) ? it.pts : 0;
+      else if (it.type === "multi" || it.type === "order") got = k.a.some((x) => norm(x) === ans) ? it.pts : 0; // すべて合って正解
+      else if (it.type === "text") got = k.a.some((x) => ntext(x) === ntext(ans)) ? it.pts : k.a.some((x) => ntext(x).toLowerCase() === ntext(ans).toLowerCase()) ? it.pts - 1 : 0; // 大文字・小文字だけのちがいは1点減
+      else got = k.a.some((x) => norm(x) === ans) ? it.pts : k.a.some((x) => loose(x) === loose(ans)) ? it.pts - 1 : 0; // 大文字・小文字、句読点だけのちがいは1点減
+    }
+    score += got;
+    (dom[it.dom] ??= { got: 0, max: 0 }).got += got; dom[it.dom].max += it.pts;
+    (part[it.part] ??= { got: 0, max: 0 }).got += got; part[it.part].max += it.pts;
+    list.push({ id: it.id, slot: it.slot, got, pts: it.pts, ans: it.type === "multi" ? ans.split(" | ").join(" ／ ") : ans, correct: it.type === "multi" ? k.a[0].split(" | ").join(" ／ ") : k.a[0] + (it.type === "order" ? it.tail : ""), ex: k.ex, ref: k.ref });
+  }
+  return { sid: att.sid, name: att.name, cls: att.cls, form: att.form, score, dom, part, items: list, vcount: att.vcount || 0, answered: list.filter((i) => i.ans).length };
+}
+
+const rateCls = (r) => (r >= 0.7 ? "" : r >= 0.4 ? "mid" : "low");
+const bar = (label, g) => { const r = g.max ? g.got / g.max : 0; return `<div class="barrow"><span>${esc(label)}</span><span class="track"><i class="${rateCls(r)}" style="width:${Math.round(r * 100)}%"></i></span><span class="v">${Math.round(r * 100)}%</span></div>`; };
+const markOf = (i) => (i.got === i.pts ? ["ok", "正解"] : i.got > 0 ? ["warn", "部分点"] : i.ans ? ["bad", "不正解"] : ["", "無解答"]);
+
+function renderResult(el, r, F, opt = {}) {
+  const weak = Object.entries(r.dom).filter(([, g]) => g.got / g.max < 0.6).sort((a, b) => a[1].got / a[1].max - b[1].got / b[1].max);
+  const refs = [...new Set(r.items.filter((i) => i.got < i.pts).map((i) => i.ref).filter(Boolean))]; // ref が空（デモ）のときは出さない
+  let filter = "miss";
+  const draw = () => {
+    const items = r.items.filter((i) => filter === "all" || i.got < i.pts);
+    el.innerHTML = `
+    <div class="card">
+      <span class="pill pri">1年${esc(r.cls)}組 ${+String(r.sid).slice(3)}番　${esc(r.name)}</span>
+      <div class="score" style="margin-top:12px"><b>${r.score}</b><span>／ 100点</span></div>
+      <p class="lead">${r.items.filter((i) => i.got === i.pts).length} 問正解（全${r.items.length}問）${opt.student ? "" : `　／　記録された操作 ${r.vcount} 回`}</p>
+    </div>
+    <div class="card"><h2>単元ごとの得点率</h2><div class="bars">${Object.keys(DOMAINS).map((d) => bar(`${DOMAINS[d]}（${DOM_PTS[d]}点）`, r.dom[d])).join("")}</div>
+      ${weak.length ? `<p class="lead" style="margin-top:16px"><span class="mi">lightbulb</span> まず復習したい単元：<b>${weak.slice(0, 2).map(([d]) => esc(DOMAINS[d])).join("、")}</b></p>` : `<p class="lead" style="margin-top:16px"><span class="mi">lightbulb</span> どの単元も6割以上できています。まちがえた問題だけ確認しましょう。</p>`}
+      ${refs.length && refs.length <= 6 ? `<p class="note">ワークブックで見直すページ：${refs.map(esc).join("　／　")}</p>` : ""}
+    </div>
+    <div class="card"><h2>問題の形式ごとの得点率</h2><div class="bars">${PARTS.map((p) => bar(`${p.id}　${p.title}`, r.part[p.id])).join("")}</div></div>
+    <div class="card"><h2>1問ずつふり返る</h2>
+      <div class="tabs"><button data-f="miss" class="${filter === "miss" ? "on" : ""}">まちがえた問題</button><button data-f="all" class="${filter === "all" ? "on" : ""}">すべての問題</button></div>
+      <div class="rev">${items.length ? items.map((i) => { const it = F.items.find((x) => x.id === i.id), [c, t] = markOf(i); return `
+        <div class="revitem"><div class="top"><span class="pill ${c}">${t}</span><span>${it.part}-${it.slot.slice(1)}　${esc(DOMAINS[it.dom])}</span><span>${i.got} / ${i.pts}点</span></div>
+          ${it.ja ? `<p class="note" style="margin:6px 0 0">${esc(it.ja)}</p>` : ""}
+          ${it.part === "E" ? `<p class="note en" style="margin:6px 0 0">${esc(F.passage).replace(/\[\[(.+?)\]\]/, "<u>$1</u>")}</p>` : ""}
+          <p class="q">${it.type === "order" ? (it.q ? esc(it.q) + "<br>" : "") + (it.ctx ? "A: " : "") + "〔 " + esc(it.tokens.join(" / ")) + " 〕" + esc(it.tail) + (it.ctx ? "<br>B: " + esc(it.ctx) : "") : it.type === "multi" || it.type === "single" ? (it.q ? esc(it.q) + "<br>" : "") + it.choices.map((c) => "・" + esc(c)).join("<br>") : esc(it.q)}</p>
+          ${it.gloss ? `<p class="note" style="margin:6px 0 0">語注　${esc(it.gloss)}</p>` : ""}
+          <dl><dt>あなたの答え</dt><dd class="a">${i.ans ? esc(i.ans) : "（無解答）"}</dd><dt>正しい答え</dt><dd class="a"><b>${esc(i.correct)}</b></dd><dt>解説</dt><dd>${esc(i.ex)}${i.ref ? `<span class="note">（${esc(i.ref)}）</span>` : ""}</dd></dl></div>`; }).join("") : `<p class="lead">まちがえた問題はありません。</p>`}</div>
+    </div>`;
+    el.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; draw(); }));
+  };
+  draw();
+}
+
+/* 解答キーの復号（合言葉が正しいときだけ成功する） */
+async function decryptKey(enc, pass) {
+  const b = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass.trim().toUpperCase()), "PBKDF2", false, ["deriveKey"]);
+  const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b(enc.salt), iterations: enc.it, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(enc.iv) }, k, b(enc.ct))));
+}
+
+return { grade, renderResult, decryptKey };
+})();
+
+const M_teacher = (() => {
+/* =========================================================
+   動作確認用デモ：教師の画面（GAS 版）
+   実施（時間の指定・開始・延長・終了・返却・画面ロック）／生徒ごとの状況と不正操作の記録／成績／分析
+   解答キーはサーバーから教師にだけ送られる。生徒への返却はサーバーが採点する（同じ規則）。
+   ========================================================= */
+const { FORMS, DOMAINS, PARTS, DOM_PTS } = M_bank;
+const S = M_store;
+const { grade, renderResult } = M_result;
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mi = (n) => `<span class="mi">${n}</span>`;
+const hm = (t) => new Date(t).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
+const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
+const pct = (x) => Math.round(x * 100) + "%";
+const VL = { fs_exit: "全画面を解除", hidden: "別のタブ・アプリへ切りかえ", blur: "試験画面の外を操作", copy: "コピー操作", cut: "切り取り操作", paste: "貼り付け操作", ctx: "右クリック", key: "禁止キー操作", print: "印刷・画面保存の操作", multi: "外部ディスプレイ接続", reload: "開き直し（別のタブ・端末をふくむ）", drag: "ドラッグ操作", split: "画面の分割表示" };
+const CLASSES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const SLOTS = FORMS[1].items.map((i) => ({ slot: i.slot, part: i.part, dom: i.dom, pts: i.pts }));
+const NQ = FORMS[1].items.length;
+
+let KEY = null, cls = "1", tab = "run", sessions = {}, attempts = [], allAtt = [], counts = {}, results = {}, openLog = null;
+
+/* ---------- 起動 ---------- */
+(async () => {
+  try {
+    const b = await S.rpc("tchBoot");
+    KEY = b.key; $("#user").textContent = b.email; setSheet(b.sheetUrl);
+  } catch (e) { $("#gateMsg").textContent = "教師用画面を開けませんでした（" + (e.message || e) + "）。"; return; }
+  $("#form").innerHTML = Object.keys(FORMS).map((f) => `<option value="${f}">フォーム ${f}</option>`).join("");
+  $("#scCls").innerHTML = `<option value="">全クラス</option>` + CLASSES.map((c) => `<option value="${c}">1年${c}組</option>`).join("");
+  gate(tab); poll(); setInterval(clock, 1000);
+})();
+function setSheet(u) { $("#sheet").classList.toggle("hide", !u); if (u) $("#sheet").href = u; }
+function gate(id) { ["gate", "run", "scores", "stats"].forEach((x) => $("#" + x).classList.toggle("hide", x !== id)); $("#tabs").classList.toggle("hide", id === "gate"); }
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; tab = b.dataset.tab; document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b)); gate(tab); if (tab !== "run") loadAll(); else draw(); });
+
+/* ---------- 読みこみ（実施タブは4秒ごと、成績・分析タブは開いたときと30秒ごと） ---------- */
+let pollT = 0, polling = false;
+async function poll() {
+  clearTimeout(pollT); if (polling) return; polling = true;
+  try { const r = await S.rpc("tchPoll", cls); sessions = r.sessions; counts = r.counts; attempts = r.attempts; setSheet(r.sheetUrl); $("#netErr").classList.add("hide"); gradeList(attempts); if (tab === "run") draw(); }
+  catch (e) { $("#netErr").classList.remove("hide"); }
+  polling = false; pollT = setTimeout(poll, tab === "run" ? 4000 : 30000);
+}
+let allT = 0;
+async function loadAll() {
+  clearTimeout(allT);
+  try { const r = await S.rpc("tchAll"); sessions = r.sessions; allAtt = r.attempts; gradeList(allAtt); draw(); } catch { /* 次の回に */ }
+  if (tab !== "run") allT = setTimeout(loadAll, 30000);
+}
+function draw() { if (tab === "run") drawRun(); else if (tab === "scores") drawScores(); else drawStats(); }
+
+/* ---------- 状態の判定と採点（表示用。生徒への返却はサーバーが同じ規則で採点する） ---------- */
+const ended = (s) => s && (s.state === "closed" || (s.state === "open" && S.now() >= s.endAt));
+function stateOf(a) {
+  const s = sessions[a.cls];
+  if (a.status === "submitted") return ["ok", a.how === "time" ? "提出（時間切れ）" : "提出ずみ"];
+  if (a.locked) return ["bad", "ロック中"];
+  if (a.status === "active") return ended(s) ? ["warn", "未提出で終了"] : S.now() - a.updatedAt > 60000 ? ["bad", "通信なし"] : ["pri", "受験中"];
+  return S.now() - a.updatedAt > 60000 ? ["bad", "通信なし"] : ["", "待機中"];
+}
+function gradeList(list) {
+  for (const a of list) {
+    const s = sessions[a.cls], sig = `${a.status}:${a.updatedAt}:${!!s?.released}`;
+    if (!a.form || !(a.status === "submitted" || (a.status === "active" && ended(s)))) { delete results[a.id]; continue; }
+    if (results[a.id]?.sig === sig) continue;
+    results[a.id] = { ...grade(a, FORMS[a.form], KEY), sig, released: !!s?.released };
+  }
+}
+
+/* ---------- 実施タブ ---------- */
+function clock() {
+  const s = sessions[cls];
+  if (s?.state === "open") {
+    const left = Math.max(0, Math.round((s.endAt - S.now()) / 1000));
+    $("#runTime").textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+  } else $("#runTime").textContent = "";
+}
+function drawRun() {
+  const s = sessions[cls] || { state: "idle" }, list = attempts.filter((a) => a.cls === cls).sort((a, b) => a.sid.localeCompare(b.sid) || a.updatedAt - b.updatedAt);
+  $("#clsRow").innerHTML = CLASSES.map((c) => { const x = sessions[c]?.state; return `<button data-cls="${c}" class="${String(c) === cls ? "on" : ""}"><b>1年${c}組</b><small>${x === "open" ? "実施中" : x === "closed" ? (sessions[c].released ? "返却ずみ" : "終了") : "未実施"}・${counts[c] || 0}人</small></button>`; }).join("");
+  $("#runTitle").textContent = `1年${cls}組`;
+  $("#runState").textContent = s.state === "open" ? `実施中（フォーム ${s.form}・${s.durationMin}分）。全員の画面に同じ残り時間が表示されています。` : s.state === "closed" ? `終了しました（フォーム ${s.form}）。${s.released ? "結果は返却ずみです。" : "「結果を返却する」を押すと、生徒の画面に点数と解説が表示されます。"}` : "生徒が全画面で待機したら「開始する」を押してください。全員の試験が同時に始まります。";
+  const open = s.state === "open", closed = s.state === "closed";
+  $("#start").classList.toggle("hide", open || closed); $("#plus").classList.toggle("hide", !open); $("#stop").classList.toggle("hide", !open);
+  $("#release").classList.toggle("hide", !closed); $("#reset").classList.toggle("hide", !closed);
+  $("#release").innerHTML = s.released ? `${mi("undo")}返却を取り消す` : `${mi("assignment_return")}結果を返却する`;
+  $("#dur").disabled = $("#form").disabled = open || closed;
+  if (!open && !closed && document.activeElement !== $("#form") && !$("#form").dataset.touched) $("#form").value = s.form || ((+cls - 1) % Object.keys(FORMS).length) + 1; else if (s.form && (open || closed)) $("#form").value = s.form;
+  if (s.durationMin && document.activeElement !== $("#dur") && (open || closed)) $("#dur").value = s.durationMin;
+  // 画面ロック
+  $("#lockSw").setAttribute("aria-pressed", !!s.lock); $("#lockSw").classList.toggle("on", !!s.lock);
+  $("#lockSwTx").textContent = s.lock ? "画面ロック：オン" : "画面ロック：オフ";
+  $("#lockNote").textContent = s.lock ? "試験画面からはなれた生徒は、先生が解除するまで問題を見られなくなります。オフにすると、ロック中の生徒も全員解除されます。" : "オンにすると、ほかのタブやアプリに切りかえた生徒の画面をロックします（解除は先生だけができます）。";
+  const lockedList = list.filter((a) => a.locked);
+  $("#unlockAll").classList.toggle("hide", lockedList.length < 2); $("#unlockAll").innerHTML = `${mi("lock_open")}ロック中の ${lockedList.length} 人をすべて解除`;
+  const cnt = (f) => list.filter(f).length, sc = list.map((a) => results[a.id]?.score).filter((x) => x != null);
+  $("#kpis").innerHTML = [["待機中", cnt((a) => a.status === "waiting")], ["受験中", cnt((a) => a.status === "active" && !ended(s))], ["提出ずみ", cnt((a) => a.status === "submitted")], ["ロック中", lockedList.length], ["記録された操作のある生徒", cnt((a) => a.vcount > 0)], ["平均点", sc.length ? f1(mean(sc)) : "—"]].map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join("");
+  const dup = {}; list.forEach((a) => (dup[a.sid] = (dup[a.sid] || 0) + 1));
+  $("#runTable").innerHTML = `<tr><th>番号</th><th>氏名</th><th>状態</th><th>進み具合</th><th class="n">記録された操作</th><th>最後の通信</th><th class="n">得点</th><th></th></tr>` + (list.length ? list.map((a) => {
+    const [c, t] = stateOf(a), r = results[a.id], top = [...new Set(a.violations.map((v) => VL[v.k] || v.k))].slice(0, 2).join("、");
+    return `<tr class="click" data-log="${esc(a.id)}"><td class="en">${esc(a.sid)}${dup[a.sid] > 1 ? ` <span class="pill bad">番号が重複</span>` : ""}</td><td>${esc(a.name)}</td><td><span class="pill ${c}">${t}</span>${a.locked ? ` <button class="btn soft sm" data-unlock="${esc(a.id)}">${mi("lock_open")}解除</button>` : ""}</td>
+      <td><span class="prog"><i style="width:${(a.answered / NQ) * 100}%"></i></span><span class="en">${a.answered} / ${NQ}</span></td>
+      <td class="n">${a.vcount ? `<span class="pill ${a.vcount >= 3 ? "bad" : "warn"}">${a.vcount}回</span> <span class="note">${esc(top)}</span>` : "0"}</td>
+      <td class="en">${hm(a.updatedAt)}</td><td class="n">${r ? `<b>${r.score}</b>` : "—"}</td><td>${r ? `<button class="linkbtn" data-view="${esc(a.id)}">結果</button>` : ""}</td></tr>` +
+      (openLog === a.id ? `<tr class="log"><td colspan="8">${a.violations.length ? `<ul class="loglist">${a.violations.map((v) => `<li><time>${hm(v.t)}</time><span>${v.q ? esc(v.q) + (v.q === "開始前" ? "" : " の問題中") : ""}</span><span><b>${esc(VL[v.k] || v.k)}</b>${v.d ? "　" + esc(v.d) : ""}</span></li>`).join("")}</ul>` : `<span class="note">記録された操作はありません。</span>`}
+        <div class="row" style="margin-top:12px"><span class="note">端末：${esc((a.ua || "").replace(/^Mozilla\/5\.0 \(([^)]+)\).*$/, "$1"))}　／　メール：${esc(a.email)}${a.lockN ? `　／　ロックされた回数：${a.lockN}` : ""}</span><button class="btn ghost sm" data-del="${esc(a.id)}">${mi("delete")}この受験記録を消す</button></div></td></tr>` : "");
+  }).join("") : `<tr><td colspan="8" class="note">まだ生徒が入室していません。</td></tr>`);
+}
+const act = async (a, arg) => { try { await S.rpc("tchAct", cls, a, arg ?? null); } catch (e) { alert("操作できませんでした（" + (e.message || e) + "）"); } poll(); };
+$("#clsRow").addEventListener("click", (e) => { const b = e.target.closest("[data-cls]"); if (b) { cls = b.dataset.cls; openLog = null; delete $("#form").dataset.touched; attempts = []; drawRun(); clock(); poll(); } });
+$("#form").addEventListener("change", () => ($("#form").dataset.touched = "1"));
+$("#start").addEventListener("click", () => act("start", { durationMin: +$("#dur").value || 25, form: +$("#form").value, lock: !!sessions[cls]?.lock }));
+$("#plus").addEventListener("click", () => act("plus"));
+$("#stop").addEventListener("click", () => { if (confirm(`1年${cls}組の試験を終了します。受験中の生徒は自動で提出されます。`)) act("stop"); });
+$("#release").addEventListener("click", () => act("release", !sessions[cls].released));
+$("#reset").addEventListener("click", () => { if (confirm("このクラスを「未実施」にもどします。提出ずみの記録は残ります。")) act("reset"); });
+$("#lockSw").addEventListener("click", () => act("lock", !sessions[cls]?.lock));
+$("#unlockAll").addEventListener("click", async () => { const ids = attempts.filter((a) => a.cls === cls && a.locked).map((a) => a.id); if (!ids.length) return; await S.rpc("tchUnlock", ids).catch(() => {}); poll(); });
+document.addEventListener("click", async (e) => {
+  const v = e.target.closest("[data-view]"), d = e.target.closest("[data-del]"), u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-log]");
+  if (u) { e.stopPropagation(); u.disabled = true; await S.rpc("tchUnlock", [u.dataset.unlock]).catch(() => {}); poll(); }
+  else if (v) { const r = results[v.dataset.view]; renderResult($("#viewBody"), r, FORMS[r.form]); $("#view").classList.remove("hide"); }
+  else if (d) { if (confirm("この受験記録と採点結果を消します。元にもどせません。消すと、この生徒はもう一度受験できます。")) { await S.rpc("tchDelete", d.dataset.del).catch(() => {}); poll(); } }
+  else if (l) { openLog = openLog === l.dataset.log ? null : l.dataset.log; drawRun(); }
+});
+$("#viewClose").addEventListener("click", () => $("#view").classList.add("hide"));
+
+/* ---------- 成績タブ ---------- */
+const graded = (c) => allAtt.filter((a) => results[a.id] && (!c || a.cls === c)).map((a) => ({ a, r: results[a.id] })).sort((x, y) => x.a.sid.localeCompare(y.a.sid));
+function drawScores() {
+  const rows = graded($("#scCls").value), D = Object.keys(DOMAINS);
+  $("#scTable").innerHTML = `<tr><th>番号</th><th>氏名</th><th class="n">フォーム</th><th class="n">得点</th>${D.map((d) => `<th class="n" title="${esc(DOMAINS[d])}">${esc(DOMAINS[d].slice(0, 7))}</th>`).join("")}<th class="n">記録された操作</th><th>返却</th></tr>` +
+    (rows.length ? rows.map(({ a, r }) => `<tr><td class="en">${esc(a.sid)}</td><td><button class="linkbtn" data-view="${esc(a.id)}">${esc(a.name)}</button></td><td class="n">${r.form}</td><td class="n"><b>${r.score}</b></td>${D.map((d) => `<td class="n">${pct(r.dom[d].got / r.dom[d].max)}</td>`).join("")}<td class="n">${r.vcount}</td><td>${r.released ? `<span class="pill ok">返却ずみ</span>` : `<span class="pill">未返却</span>`}</td></tr>`).join("") : `<tr><td colspan="${6 + D.length}" class="note">採点ずみのデータはまだありません。</td></tr>`);
+}
+$("#scCls").addEventListener("change", drawScores);
+$("#csv").addEventListener("click", () => {
+  const D = Object.keys(DOMAINS), rows = graded($("#scCls").value);
+  const head = ["番号", "氏名", "組", "フォーム", "得点", ...D.map((d) => DOMAINS[d]), "記録された操作の回数", "操作の内容", "提出時刻", "メール", ...SLOTS.map((s) => s.slot)];
+  const body = rows.map(({ a, r }) => [a.sid, a.name, a.cls, r.form, r.score, ...D.map((d) => r.dom[d].got), r.vcount, a.violations.map((v) => `${hm(v.t)} ${VL[v.k] || v.k}${v.d ? "(" + v.d + ")" : ""}`).join(" / "), a.submittedAt ? new Date(a.submittedAt).toLocaleString("ja-JP") : "", a.email || "", ...SLOTS.map((s) => r.items.find((i) => i.slot === s.slot)?.got ?? "")]);
+  const csv = "﻿" + [head, ...body].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const u = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), l = document.createElement("a"); l.href = u; l.download = `動作確認用デモ_成績${$("#scCls").value ? "_1年" + $("#scCls").value + "組" : ""}.csv`; l.click(); URL.revokeObjectURL(u);
+});
+
+/* ---------- 分析タブ ---------- */
+const heat = (x) => `<td class="heat" style="background:${x < 0.4 ? "var(--bad-weak)" : x < 0.7 ? "var(--warn-weak)" : "var(--ok-weak)"}">${pct(x)}</td>`;
+function drawStats() {
+  const all = graded(""), el = $("#stats");
+  if (all.length < 1) { el.innerHTML = `<div class="card"><h2>分析</h2><p class="lead">採点ずみのデータがまだありません。試験を終了すると、ここに集計が表示されます。</p></div>`; return; }
+  const sc = all.map((x) => x.r.score), sorted = [...sc].sort((a, b) => a - b), M = mean(sc), SD = sd(sc), D = Object.keys(DOMAINS);
+  const mat = all.map((x) => SLOTS.map((s) => x.r.items.find((y) => y.slot === s.slot).got)), k = SLOTS.length;
+  const vsum = SLOTS.reduce((t, _, j) => t + sd(mat.map((r) => r[j])) ** 2, 0), alpha = all.length > 2 && SD > 0 ? (k / (k - 1)) * (1 - vsum / SD ** 2) : null;
+  const hist = Array.from({ length: 10 }, (_, i) => sc.filter((x) => Math.min(9, Math.floor(x / 10)) === i).length), hmax = Math.max(1, ...hist);
+  const byCls = CLASSES.map((c) => ({ c, rows: all.filter((x) => x.a.cls === String(c)) })).filter((x) => x.rows.length);
+  const byForm = Object.keys(FORMS).map((f) => ({ f, rows: all.filter((x) => String(x.r.form) === f) })).filter((x) => x.rows.length);
+  const n27 = Math.max(1, Math.round(all.length * 0.27)), rank = [...all].sort((a, b) => b.r.score - a.r.score), hi = rank.slice(0, n27), lo = rank.slice(-n27);
+  const rate = (rows, slot) => mean(rows.map((x) => { const i = x.r.items.find((y) => y.slot === slot); return i.got / i.pts; }));
+  const itemRows = SLOTS.map((s) => { const p = rate(all, s.slot), d = all.length >= 6 ? rate(hi, s.slot) - rate(lo, s.slot) : null, fr = byForm.filter((x) => x.rows.length >= 10).map((x) => rate(x.rows, s.slot)), blank = mean(all.map((x) => (x.r.items.find((y) => y.slot === s.slot).ans ? 0 : 1))); return { ...s, p, d, fr, blank }; });
+  const vk = {}; all.forEach((x) => x.a.violations.forEach((v) => (vk[v.k] = (vk[v.k] || 0) + 1)));
+  const vtop = all.filter((x) => x.a.vcount > 0).sort((a, b) => b.a.vcount - a.a.vcount).slice(0, 10);
+  el.innerHTML = `
+  <div class="card"><h2>全体の結果</h2><div class="kpis">${[["受験者数", all.length + "人"], ["平均点", f1(M)], ["中央値", f1((sorted[Math.floor((sc.length - 1) / 2)] + sorted[Math.ceil((sc.length - 1) / 2)]) / 2)], ["標準偏差", f1(SD)], ["最高 ／ 最低", `${sorted[sorted.length - 1]} ／ ${sorted[0]}`], ["信頼性係数 α", alpha == null ? "—" : alpha.toFixed(2)]].map(([a, b]) => `<div class="kpi"><small>${a}</small><b>${b}</b></div>`).join("")}</div>
+    <div class="hist">${hist.map((n, i) => `<div><i style="height:${(n / hmax) * 100}%"><span>${n || ""}</span></i>${i * 10}〜</div>`).join("")}</div>
+    <p class="note" style="margin-top:14px">信頼性係数αは、テスト全体が同じ力を安定して測れているかの目安です（0.8以上が望ましい）。</p></div>
+  <div class="card"><h2>クラス別・単元別の得点率</h2><div class="tscroll"><table class="tb"><tr><th>クラス</th><th class="n">人数</th><th class="n">平均点</th><th class="n">標準偏差</th>${D.map((d) => `<th class="n" title="${esc(DOMAINS[d])}">${esc(DOMAINS[d].slice(0, 8))}</th>`).join("")}</tr>
+    ${[...byCls, { c: "全体", rows: all }].map((x) => `<tr><td><b>${x.c === "全体" ? "全体" : "1年" + x.c + "組"}</b></td><td class="n">${x.rows.length}</td><td class="n">${f1(mean(x.rows.map((y) => y.r.score)))}</td><td class="n">${f1(sd(x.rows.map((y) => y.r.score)))}</td>${D.map((d) => heat(mean(x.rows.map((y) => y.r.dom[d].got / y.r.dom[d].max)))).join("")}</tr>`).join("")}</table></div></div>
+  <div class="card"><h2>フォーム（問題セット）の比較</h2><p class="lead">9つのフォームは同じ構造の類似問題です。平均点の差が大きいフォームは、問題の難しさに差があった可能性があります。</p><div class="tscroll"><table class="tb"><tr><th>フォーム</th><th class="n">人数</th><th class="n">平均点</th><th class="n">標準偏差</th><th class="n">全体平均との差</th><th>判定</th><th class="n">等化後の換算（参考）</th></tr>
+    ${byForm.map((x) => { const s = x.rows.map((y) => y.r.score), m = mean(s), dv = m - M, flag = x.rows.length >= 10 && SD > 0 && Math.abs(dv) > SD * 0.5; return `<tr><td><b>フォーム ${x.f}</b></td><td class="n">${s.length}</td><td class="n">${f1(m)}</td><td class="n">${f1(sd(s))}</td><td class="n">${dv >= 0 ? "+" : ""}${f1(dv)}</td><td>${x.rows.length < 10 ? `<span class="pill">人数が少ない</span>` : flag ? `<span class="pill warn">差が大きい</span>` : `<span class="pill ok">差は小さい</span>`}</td><td class="n">${x.rows.length >= 10 && sd(s) > 0 ? `このフォームの60点 → ${f1(M + ((60 - m) * SD) / sd(s))}点` : "—"}</td></tr>`; }).join("")}</table></div>
+    <p class="note" style="margin-top:12px">等化後の換算は、各フォームの平均と散らばりを全体にそろえた場合の参考値です（線形等化）。クラスの学力差もふくまれるため、成績には素点を使い、差が大きいときの確認用としてください。</p></div>
+  <div class="card"><h2>設問ごとの分析</h2><p class="lead">正答率は得点率の平均。識別力は、合計点の上位27%と下位27%の正答率の差です（0.2未満は見直し候補）。</p><div class="tscroll"><table class="tb"><tr><th>設問</th><th>単元</th><th class="n">配点</th><th class="n">正答率</th><th class="n">識別力</th><th class="n">無解答</th><th class="n">フォーム間の正答率</th><th>メモ</th></tr>
+    ${itemRows.map((r) => { const sp = r.fr.length > 1 ? Math.max(...r.fr) - Math.min(...r.fr) : null; const memo = [r.p < 0.3 ? "難しい" : r.p > 0.9 ? "やさしい" : "", r.d != null && r.d < 0.2 ? "識別力が低い" : "", sp != null && sp > 0.3 ? "フォーム差が大きい" : ""].filter(Boolean); return `<tr><td><b>${r.part}-${r.slot.slice(1)}</b></td><td>${esc(DOMAINS[r.dom])}</td><td class="n">${r.pts}</td>${heat(r.p)}<td class="n">${r.d == null ? "—" : r.d.toFixed(2)}</td><td class="n">${pct(r.blank)}</td><td class="n">${r.fr.length > 1 ? `${pct(Math.min(...r.fr))}〜${pct(Math.max(...r.fr))}` : "—"}</td><td>${memo.map((m) => `<span class="pill warn">${m}</span>`).join(" ")}</td></tr>`; }).join("")}</table></div></div>
+  <div class="grid2"><div class="card"><h2>記録された操作の内訳</h2>${Object.keys(vk).length ? `<div class="bars">${Object.entries(vk).sort((a, b) => b[1] - a[1]).map(([k2, n]) => `<div class="barrow"><span>${esc(VL[k2] || k2)}</span><span class="track"><i style="width:${(n / Math.max(...Object.values(vk))) * 100}%"></i></span><span class="v">${n}件</span></div>`).join("")}</div>` : `<p class="lead">記録された操作はありません。</p>`}</div>
+    <div class="card"><h2>操作の記録が多い生徒</h2>${vtop.length ? `<table class="tb"><tr><th>番号</th><th>氏名</th><th class="n">回数</th><th class="n">得点</th></tr>${vtop.map((x) => `<tr><td class="en">${esc(x.a.sid)}</td><td><button class="linkbtn" data-view="${esc(x.a.id)}">${esc(x.a.name)}</button></td><td class="n">${x.a.vcount}</td><td class="n">${x.r.score}</td></tr>`).join("")}</table>` : `<p class="lead">該当する生徒はいません。</p>`}</div></div>`;
+}
+
+return {  };
+})();
+
+</script>
+</body>
+</html>

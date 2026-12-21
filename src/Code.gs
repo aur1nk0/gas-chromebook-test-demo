@@ -1,0 +1,351 @@
+/**
+ * 動作確認用デモ（英語クイズ）GAS 版
+ * Chromebook で40人程度が同時に受けることを想定した、Google Apps Script のウェブテスト。問題は questions.mjs で作る。
+ *
+ * デプロイ：ウェブアプリ／次のユーザーとして実行＝自分／アクセスできるユーザー＝ドメイン内の全員
+ *   生徒用 …/exec 　教師用 …/exec?page=teacher
+ * 生徒は学校の Google アカウントで開く。メールアドレスは自動で記録され、受験記録はメールアドレスごとに1つ。
+ * 教師用画面を開けるのは、このスクリプトの所有者と、スクリプト プロパティ TEACHERS に書いたメールアドレス（カンマ区切り）。
+ *   学校で先生用アカウントの名前に決まりがあるときは、スクリプト プロパティ TEACHER_PATTERN に正規表現を書くと、
+ *   所有者と同じドメインでその形のアカウントも先生として扱う（例：^t\d）。
+ *
+ * データの置き場所
+ *   受験中：スクリプト プロパティ（a:メール＝受験データ、s:組＝実施の設定、u:メール＝先生が解除したロックの回数）
+ *   生存確認：スクリプト キャッシュ（hb:メール）
+ *   終了後：スプレッドシート「動作確認用デモ_記録」の「記録」シート（終了から2分たつと移す。プロパティの容量をあけるため）
+ * 問題と解答キーは Data.gs にあり、生徒には問題だけを送る。採点はサーバーで行う。
+ */
+function nf_() { return Object.keys(FORMS).length; } // フォームの数（本番は9、デモは1）。Data.gs より先に読まれても困らないよう関数にする
+var CLASSES = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+var GRACE = 60 * 1000;          // 終了時刻のあとに答えの保存を受けつける時間（通信の遅れ用）
+var ARCHIVE_AFTER = 2 * 60 * 1000;
+var SHEET = '記録';
+var HEAD = ['メール', '組', '番号', '氏名', 'フォーム', '状態', '得点', '提出時刻', '記録された操作の回数', '操作の内容', 'データ'];
+
+/* ---------- 画面 ---------- */
+function doGet(e) {
+  var teacher = e && e.parameter && e.parameter.page === 'teacher';
+  if (teacher && !isTeacher_()) {
+    return HtmlService.createHtmlOutput('<p style="font:16px sans-serif;padding:24px">このアカウントでは教師用画面を開けません。</p>').setTitle('動作確認用デモ');
+  }
+  return HtmlService.createHtmlOutputFromFile(teacher ? 'Teacher' : 'Student')
+    .setTitle(teacher ? '動作確認用デモ｜教師用' : '動作確認用デモ（英語クイズ）')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/** 初回だけ、スクリプト エディタでこの関数を実行して権限を許可する。記録用のスプレッドシートも作る */
+function setup() {
+  var ss = book_();
+  Logger.log('記録用スプレッドシート：' + ss.getUrl());
+  Logger.log('教師用画面：デプロイした URL の末尾に ?page=teacher をつけて開きます。');
+}
+
+/* ---------- だれが開いているか ---------- */
+function me_() { return String(Session.getActiveUser().getEmail() || '').toLowerCase(); }
+function owner_() { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); }
+function isTeacher_(email) {
+  email = email || me_();
+  if (!email) return false;
+  var o = owner_(), dom = o.split('@')[1] || '';
+  if (email === o) return true;
+  var extra = String(P_().getProperty('TEACHERS') || '').toLowerCase().split(/[\s,]+/);
+  if (extra.indexOf(email) >= 0) return true;
+  var pat = String(P_().getProperty('TEACHER_PATTERN') || '');
+  if (!pat) return false;
+  try { return dom !== 'gmail.com' && email.split('@')[1] === dom && new RegExp(pat, 'i').test(email.split('@')[0]); } catch (e) { return false; }
+}
+function needTeacher_() { if (!isTeacher_()) throw new Error('teacher'); }
+function needStudent_() { var e = me_(); if (!e) throw new Error('login'); return e; }
+
+/* ---------- 保存の道具 ---------- */
+function P_() { return PropertiesService.getScriptProperties(); }
+function C_() { return CacheService.getScriptCache(); }
+function getJ_(k) { var v = P_().getProperty(k); return v ? JSON.parse(v) : null; }
+function setJ_(k, o) { P_().setProperty(k, JSON.stringify(o)); }
+
+function getSession_(cls) {
+  var c = C_().get('s:' + cls);
+  if (c) return JSON.parse(c);
+  var s = getJ_('s:' + cls) || { state: 'idle' };
+  C_().put('s:' + cls, JSON.stringify(s), 600);
+  return s;
+}
+function putSession_(cls, s) { setJ_('s:' + cls, s); C_().put('s:' + cls, JSON.stringify(s), 600); }
+function ended_(s, now) { return !!s && (s.state === 'closed' || (s.state === 'open' && now >= s.endAt)); }
+function sessView_(s) { return s ? { state: s.state, endAt: s.endAt || 0, form: s.form || 0, released: !!s.released, lock: !!s.lock, durationMin: s.durationMin || 0 } : null; }
+
+/* 受験データ：受験中はプロパティ、終了後はスプレッドシート（読むときはキャッシュを先に見る） */
+function getAtt_(email) {
+  var a = getJ_('a:' + email);
+  if (a) return a;
+  var c = C_().get('arc:' + email);
+  if (c) return JSON.parse(c);
+  var row = findRow_(email);
+  if (!row) return null;
+  a = JSON.parse(row.values[10]);
+  C_().put('arc:' + email, JSON.stringify(a), 21600);
+  return a;
+}
+function unlockOf_(email) { var u = getJ_('u:' + email); return u ? u.unlock || 0 : 0; }
+function lockedOf_(a, s, unlock) { return !!(s && s.lock && a.status !== 'submitted' && (a.lockN || 0) > unlock); }
+
+/* ---------- 生徒の API ---------- */
+function stuHello() {
+  var email = needStudent_(), a = getAtt_(email), now = Date.now();
+  if (!a) return { now: now, email: email, att: null };
+  var s = getSession_(a.cls);
+  return { now: now, email: email, att: a, sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), F: a.status === 'active' && a.form ? FORMS[a.form] : null };
+}
+
+function stuJoin(p) {
+  var email = needStudent_(), now = Date.now();
+  var sid = String(p && p.sid || ''), name = String(p && p.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  var m = /^1(0[1-9]|11)(0[1-9]|[1-4][0-9])$/.exec(sid);
+  if (!m || name.length < 2) throw new Error('input');
+  var a = getAtt_(email);
+  if (a && a.status === 'submitted') return stuHello();
+  if (!a) {
+    a = { cls: String(+m[1]), sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), joinedAt: now, updatedAt: now };
+  } else if (a.status === 'waiting') { // 待機中なら番号・氏名を直せる。あとから開いたタブが受験するタブになる
+    a.cls = String(+m[1]); a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.updatedAt = now;
+  }
+  setJ_('a:' + email, a);
+  C_().put('hb:' + email, String(now), 21600);
+  return stuHello();
+}
+
+/**
+ * 生徒の画面から定期的に呼ぶ（待機中は数秒ごと、試験中は答えが変わったときと20秒ごと）。
+ * p = { tid, claim:true, wantF:true, answers, cur, answered, vio:[{t,k,d,q,c}], lock:true, back:'12秒間', start:true, submit:'self'|'time' }
+ *   tid：タブごとの番号。受験できるのは最後に開いた（claim した）タブだけで、ほかのタブには other:true を返して何も受けつけない
+ *   wantF：受験中なら問題（そのフォームの分だけ）を返す。問題は開始するまで生徒の端末に送らない
+ */
+function stuSync(p) {
+  p = p || {};
+  var email = needStudent_(), now = Date.now();
+  C_().put('hb:' + email, String(now), 21600);
+  var a = getJ_('a:' + email);
+  if (!a) { var arc = getAtt_(email); if (arc) return stateFor_(email, arc, now); throw new Error('noatt'); }
+  var s = getSession_(a.cls), changed = false;
+  if (a.status === 'submitted') return stateFor_(email, a, now, s);
+  var tid = String(p.tid || '').slice(0, 24);
+  if (p.claim && tid) { a.tid = tid; changed = true; }
+  else if (a.tid && tid && a.tid !== tid) { var o = stateFor_(email, a, now, s); o.other = true; return o; }
+
+  if (p.start && a.status === 'waiting' && s.state === 'open' && now < s.endAt) {
+    a.status = 'active'; a.form = s.form || ((+a.cls - 1) % nf_()) + 1; a.startedAt = now; changed = true;
+  }
+  var open = a.status === 'active' && !(s.state === 'closed' && now > (s.endAt || 0) + GRACE) && !(s.endAt && now > s.endAt + GRACE);
+  if (open && p.answers && typeof p.answers === 'object') {
+    a.answers = cleanAnswers_(p.answers, a.form); a.answered = Math.max(0, Math.min(99, +p.answered || 0)); a.cur = String(p.cur || '').slice(0, 12); changed = true;
+  }
+  if (p.vio && p.vio.length) {
+    p.vio.slice(0, 20).forEach(function (v) {
+      if (a.violations.length < 60) a.violations.push({ t: +v.t || now, k: String(v.k || '').slice(0, 12), d: String(v.d || '').slice(0, 40), q: String(v.q || '').slice(0, 6) });
+      if (v.c) a.vcount++;
+    });
+    changed = true;
+  }
+  if (p.back && a.violations.length) { a.violations[a.violations.length - 1].d = String(p.back).slice(0, 20); changed = true; }
+  if (p.lock && s.lock && a.status !== 'submitted') {
+    var un = unlockOf_(email);
+    if ((a.lockN || 0) <= un) { a.lockN = un + 1; changed = true; } // すでにロック中なら回数をふやさない
+  }
+  if (p.submit && a.status === 'active') {
+    if (open && p.answers) a.answers = cleanAnswers_(p.answers, a.form);
+    a.status = 'submitted'; a.submittedAt = now; a.how = p.submit === 'time' ? 'time' : 'self'; changed = true;
+  }
+  if (changed) { a.updatedAt = now; setJ_('a:' + email, a); }
+  var out = stateFor_(email, a, now, s);
+  if (p.wantF && a.status === 'active' && a.form) out.F = FORMS[a.form];
+  return out;
+}
+function stateFor_(email, a, now, s) {
+  s = s || getSession_(a.cls);
+  return { now: now, status: a.status, form: a.form, vcount: a.vcount, sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), lockN: a.lockN || 0 };
+}
+function cleanAnswers_(x, form) {
+  var F = FORMS[form], out = {};
+  if (!F) return out;
+  F.items.forEach(function (it) {
+    var v = x[it.id];
+    if (v == null) return;
+    if (Array.isArray(v)) out[it.id] = v.slice(0, 12).map(function (y) { return typeof y === 'number' ? y : String(y).slice(0, 160); });
+    else out[it.id] = String(v).slice(0, 160);
+  });
+  return out;
+}
+
+/** 返却された結果。返却前は { released:false } */
+function stuResult() {
+  var email = needStudent_(), a = getAtt_(email);
+  if (!a || !a.form) return { released: false };
+  var s = getSession_(a.cls), now = Date.now();
+  if (!s.released || !(a.status === 'submitted' || ended_(s, now))) return { released: false };
+  var r = grade_(a, FORMS[a.form], KEY);
+  r.released = true; r.F = FORMS[a.form];
+  return r;
+}
+
+/* ---------- 教師の API ---------- */
+function tchBoot() {
+  needTeacher_();
+  return { now: Date.now(), email: me_(), key: KEY, classes: CLASSES, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
+}
+
+/** 実施タブ用：全クラスの設定と人数、指定したクラスの受験データ */
+function tchPoll(cls) {
+  needTeacher_();
+  var now = Date.now(), all = P_().getProperties(), sessions = {}, live = [], unlock = {};
+  CLASSES.forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
+    else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
+  });
+  // 時間切れのクラスを終了にする／終了から2分たったクラスの記録をスプレッドシートへ移す
+  CLASSES.forEach(function (c) {
+    var s = sessions[c];
+    if (s.state === 'open' && now >= s.endAt) { s.state = 'closed'; putSession_(c, s); }
+  });
+  var moved = archive_(live, sessions, now);
+  if (moved.length) live = live.filter(function (a) { return moved.indexOf(a.email) < 0; });
+  var arc = archived_();
+  var counts = {};
+  live.concat(arc).forEach(function (a) { counts[a.cls] = (counts[a.cls] || 0) + 1; });
+  var list = live.concat(arc).filter(function (a) { return a.cls === String(cls); });
+  var hb = C_().getAll(list.map(function (a) { return 'hb:' + a.email; }));
+  list = list.map(function (a) { return slim_(a, hb, unlock, sessions[a.cls]); });
+  return { now: now, sessions: sessions, counts: counts, attempts: list, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
+}
+/** 成績・分析タブ用：全クラスの受験データ */
+function tchAll() {
+  needTeacher_();
+  var now = Date.now(), all = P_().getProperties(), sessions = {}, unlock = {}, live = [];
+  CLASSES.forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
+    else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
+  });
+  var list = live.concat(archived_()).map(function (a) { return slim_(a, {}, unlock, sessions[a.cls]); });
+  return { now: now, sessions: sessions, attempts: list };
+}
+function slim_(a, hb, unlock, s) {
+  var x = JSON.parse(JSON.stringify(a));
+  x.id = a.email;
+  x.updatedAt = Math.max(a.updatedAt || 0, +(hb['hb:' + a.email] || 0));
+  x.locked = lockedOf_(a, s, unlock[a.email] || 0);
+  return x;
+}
+
+/** 実施の操作。act = start / plus / stop / release / reset / lock */
+function tchAct(cls, act, arg) {
+  needTeacher_();
+  cls = String(cls);
+  if (CLASSES.indexOf(cls) < 0) throw new Error('cls');
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var s = getJ_('s:' + cls) || { state: 'idle' }, now = Date.now();
+    if (act === 'start' && s.state !== 'open') {
+      var d = Math.min(60, Math.max(5, +arg.durationMin || 25));
+      s = { state: 'open', durationMin: d, form: Math.min(nf_(), Math.max(1, +arg.form || 1)), startAt: now, endAt: now + d * 60000, released: false, lock: !!arg.lock };
+    } else if (act === 'plus' && s.state === 'open') s.endAt += 60000;
+    else if (act === 'stop' && s.state === 'open') { s.state = 'closed'; s.endAt = Math.min(s.endAt, now); }
+    else if (act === 'release') s.released = !!arg;
+    else if (act === 'reset') { s.state = 'idle'; s.released = false; }
+    else if (act === 'lock') s.lock = !!arg;
+    putSession_(cls, s);
+    return { now: now, sess: s };
+  } finally { lock.releaseLock(); }
+}
+/** ロックの解除（1人／クラス全員） */
+function tchUnlock(emails) {
+  needTeacher_();
+  [].concat(emails).forEach(function (e) {
+    var a = getJ_('a:' + e); if (!a) return;
+    setJ_('u:' + e, { unlock: a.lockN || 0 });
+  });
+  return { ok: true };
+}
+/** 受験記録を消す（再受験させるとき） */
+function tchDelete(email) {
+  needTeacher_();
+  P_().deleteProperty('a:' + email); P_().deleteProperty('u:' + email);
+  C_().removeAll(['arc:' + email, 'hb:' + email, 'archived']);
+  var row = findRow_(email);
+  if (row) row.sheet.deleteRow(row.row);
+  return { ok: true };
+}
+
+/* ---------- スプレッドシート（終了後の記録と成績） ---------- */
+function book_() {
+  var id = P_().getProperty('SHEET_ID'), ss = null;
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) {
+    ss = SpreadsheetApp.create('動作確認用デモ_記録');
+    P_().setProperty('SHEET_ID', ss.getId());
+  }
+  var sh = ss.getSheetByName(SHEET);
+  if (!sh) {
+    sh = ss.getSheets()[0]; sh.setName(SHEET);
+    sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD]); sh.setFrozenRows(1);
+  }
+  return ss;
+}
+function sheet_() { return book_().getSheetByName(SHEET); }
+function archived_() {
+  var c = C_().get('archived');
+  if (c) return JSON.parse(c);
+  if (!P_().getProperty('SHEET_ID')) return [];
+  var sh = sheet_(), n = sh.getLastRow(), list = [];
+  if (n > 1) sh.getRange(2, 11, n - 1, 1).getValues().forEach(function (r) { if (r[0]) list.push(JSON.parse(r[0])); });
+  var j = JSON.stringify(list);
+  if (j.length < 90000) C_().put('archived', j, 120);
+  return list;
+}
+function findRow_(email) {
+  if (!P_().getProperty('SHEET_ID')) return null;
+  var sh = sheet_(), n = sh.getLastRow();
+  if (n < 2) return null;
+  var col = sh.getRange(2, 1, n - 1, 1).getValues();
+  for (var i = 0; i < col.length; i++) {
+    if (String(col[i][0]).toLowerCase() === email) return { sheet: sh, row: i + 2, values: sh.getRange(i + 2, 1, 1, HEAD.length).getValues()[0] };
+  }
+  return null;
+}
+function archive_(live, sessions, now) {
+  var ready = live.filter(function (a) { var s = sessions[a.cls]; return a.form && s && s.state === 'closed' && now - (s.endAt || 0) > ARCHIVE_AFTER && (a.status === 'submitted' || a.status === 'active'); });
+  if (!ready.length) return [];
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return [];
+  try {
+    var sh = sheet_(), rows = ready.map(function (a) {
+      var r = grade_(a, FORMS[a.form], KEY);
+      var vio = a.violations.map(function (v) { return Utilities.formatDate(new Date(v.t), 'Asia/Tokyo', 'HH:mm:ss') + ' ' + v.k + (v.d ? '(' + v.d + ')' : ''); }).join(' / ');
+      return [a.email, +a.cls, a.sid, a.name, a.form, a.status === 'submitted' ? (a.how === 'time' ? '提出（時間切れ）' : '提出') : '未提出で終了', r.score, a.submittedAt ? new Date(a.submittedAt) : '', a.vcount, vio, JSON.stringify(a)];
+    });
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEAD.length).setValues(rows);
+    ready.forEach(function (a) { P_().deleteProperty('a:' + a.email); P_().deleteProperty('u:' + a.email); C_().put('arc:' + a.email, JSON.stringify(a), 21600); });
+    C_().remove('archived');
+    return ready.map(function (a) { return a.email; });
+  } finally { lock.releaseLock(); }
+}
+
+/* ---------- 採点（result.js の grade と同じ規則） ---------- */
+function norm_(s) { return String(s == null ? '' : s).replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').replace(/\s+([.?!,])/g, '$1').trim(); }
+function grade_(att, F, key) {
+  var dom = {}, part = {}, list = [], score = 0;
+  F.items.forEach(function (it) {
+    var k = key[it.id], raw = att.answers ? att.answers[it.id] : null;
+    if (Array.isArray(raw)) raw = it.type === 'order' ? raw.map(function (ix) { return typeof ix === 'number' ? it.tokens[ix] : ix; }).join(' ') : raw.slice().sort().join(' | ');
+    var ans = norm_(raw), got = 0;
+    if (ans && k.a.some(function (x) { return norm_(x) === ans; })) got = it.pts;
+    score += got;
+    if (!dom[it.dom]) dom[it.dom] = { got: 0, max: 0 };
+    dom[it.dom].got += got; dom[it.dom].max += it.pts;
+    if (!part[it.part]) part[it.part] = { got: 0, max: 0 };
+    part[it.part].got += got; part[it.part].max += it.pts;
+    list.push({ id: it.id, slot: it.slot, got: got, pts: it.pts, ans: it.type === 'multi' ? ans.split(' | ').join(' ／ ') : ans, correct: it.type === 'multi' ? k.a[0].split(' | ').join(' ／ ') : k.a[0] + (it.type === 'order' ? it.tail : ''), ex: k.ex, ref: k.ref });
+  });
+  return { sid: att.sid, name: att.name, cls: att.cls, form: att.form, score: score, dom: dom, part: part, items: list, vcount: att.vcount || 0, answered: list.filter(function (i) { return i.ans; }).length };
+}

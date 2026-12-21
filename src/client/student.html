@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex, nofollow">
+<title>動作確認用デモ（英語クイズ）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Material+Symbols+Outlined&display=block" rel="stylesheet">
+<style>
+@@CSS@@
+.acct { display:inline-flex; align-items:center; gap:6px; margin-top:12px; font-size:14px; color:var(--sub); }
+#lockc .lt { font-family: var(--en); font-size: 20px; color:#ffcf66; margin: 0 0 18px; }
+</style>
+</head>
+<body>
+<!-- ⓪ 読みこみ中 -->
+<main class="wrap" id="boot">
+  <div class="card"><h1>動作確認用デモ　英語クイズ</h1><p class="lead" id="bootMsg">読みこんでいます…</p></div>
+</main>
+
+<!-- ① 番号と氏名 -->
+<main class="wrap hide" id="login">
+  <div class="card">
+        <h1 style="margin-top:10px">動作確認用デモ　英語クイズ</h1>
+    <p class="lead">動作確認用のデモです。成績には関係ありません。100点満点・全10問。試験時間は先生が決めます（めやす10分）。</p>
+    <p class="acct"><span class="mi">account_circle</span><span id="acct" class="en"></span></p>
+    <form id="loginForm" autocomplete="off">
+      <label class="f" for="sid">自分の番号（5けた）</label>
+      <input class="t en" id="sid" inputmode="numeric" maxlength="5" placeholder="例：1年2組34番 → 10234" autocomplete="off" required>
+      <label class="f" for="nm">氏名</label>
+      <input class="t" id="nm" maxlength="30" placeholder="例：山田 太郎" autocomplete="off" required>
+      <p class="err" id="loginErr"></p>
+      <button class="btn" type="submit"><span class="mi">arrow_forward</span>次へ</button>
+    </form>
+  </div>
+</main>
+
+<!-- ② 確認と待機 -->
+<main class="wrap hide" id="ready">
+  <div class="card">
+    <h1 id="readyWho"></h1>
+    <p class="lead">まちがいがあれば「入力しなおす」を押してください。</p>
+    <ul class="rules">
+      <li><span class="mi">fullscreen</span><span>試験は<b>全画面</b>で行います。全画面をやめる、ほかのタブやアプリを開く、画面を分けるなどの操作は、すべて先生の画面に記録されます。</span></li>
+      <li><span class="mi">lock</span><span>先生が画面ロックをオンにしているときは、試験画面からはなれると<b>画面がロック</b>されます。先生が解除するまで問題を見られません。</span></li>
+      <li><span class="mi">touch_app</span><span>答えは、選択肢を選ぶか、語句を順番に押して英文を組み立てます。<b>キーボードで入力する問題はありません</b>。数字キーで選択肢を選ぶこともできます。</span></li>
+      <li><span class="mi">flag</span><span>あとで見直したい問題には「見直す」の印をつけられます。右の番号から好きな問題へ移動できます。</span></li>
+      <li><span class="mi">timer</span><span>時間になると自動で提出されます。答えは入力するたびに保存されます。</span></li>
+    </ul>
+    <p class="err" id="readyMsg"></p>
+    <div class="row">
+      <button class="btn" id="goBtn"><span class="mi">fullscreen</span>全画面にして待つ</button>
+      <button class="btn ghost" id="backBtn">入力しなおす</button>
+    </div>
+  </div>
+</main>
+
+<!-- ③ 試験 -->
+<section id="test" class="hide">
+  <header class="bar">
+    <b id="partName"></b><span class="pill" id="progress"></span>
+    <span class="sp"></span>
+    <span class="who" id="who"></span>
+    <span class="timer" id="timer" aria-label="残り時間">--:--</span>
+  </header>
+  <div class="stage">
+    <article class="qcard" id="q"></article>
+    <aside class="side"><div id="nav"></div>
+      <div class="legend"><span>青：解答ずみ　／　橙の点：見直す</span></div>
+    </aside>
+  </div>
+  <footer class="foot">
+    <button class="btn ghost" id="prev"><span class="mi">chevron_left</span>前へ</button>
+    <button class="btn ghost" id="flag"><span class="mi">flag</span><span id="flagTx">見直す</span></button>
+    <span class="sp"></span>
+    <button class="btn ghost" id="finish">提出する</button>
+    <button class="btn" id="next">次へ<span class="mi">chevron_right</span></button>
+  </footer>
+  <div class="wm" id="wm" aria-hidden="true"></div>
+</section>
+
+<div class="cover hide" id="wait"><div><span class="mi">hourglass_top</span><h2>先生の開始の合図を待っています</h2><p>このままの画面で、静かに待ちましょう。開始すると自動で問題が表示されます。</p></div></div>
+<div class="cover hide" id="cover"><div><span class="mi">warning</span><h2 id="coverT">試験画面からはなれた操作が記録されました</h2><p id="coverP"></p><button class="btn" id="coverBtn"><span class="mi">fullscreen</span>試験にもどる</button></div></div>
+<div class="cover hide" id="lockc"><div><span class="mi" id="lockIcon">lock</span><h2 id="lockT">画面がロックされました</h2><p id="lockP"></p><p class="lt" id="lockTime"></p><button class="btn hide" id="lockBtn"><span class="mi">fullscreen</span>試験にもどる</button></div></div>
+<div class="cover hide" id="sending"><div><span class="mi">cloud_upload</span><h2 id="sendT">提出しています</h2><p id="sendP">このまま待ちましょう。</p></div></div>
+<div class="cover hide" id="gone"><div><span class="mi">tab_close</span><h2>このテストは別の画面で開かれています</h2><p>受験できるのは、最後に開いた画面1つだけです。この画面は使えません。閉じてください。</p></div></div>
+<div class="modal hide" id="confirm"><div class="card"><h2>提出しますか？</h2><p id="confirmP" class="lead"></p><div class="row" style="margin-top:18px"><button class="btn" id="confirmYes">提出する</button><button class="btn ghost" id="confirmNo">問題にもどる</button></div></div></div>
+
+<!-- ④ 提出後・結果 -->
+<main class="wrap hide" id="done">
+  <div class="card" id="doneCard">
+    <h1><span class="mi" style="color:var(--ok)">check_circle</span> 提出しました</h1>
+    <p class="lead">先生が結果を返すと、この画面に点数と解説が表示されます。画面はこのままにしておきましょう。</p>
+  </div>
+  <div id="result"></div>
+</main>
+<script>
+@@JS@@
+</script>
+</body>
+</html>
