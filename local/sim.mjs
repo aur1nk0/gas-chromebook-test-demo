@@ -18,6 +18,8 @@ assert.throws(() => G.call(stu(1), "tchBoot", []), /teacher/); ok++;
 // 入室（待機）
 for (let k = 1; k <= N; k++) { const r = G.call(stu(k), "stuJoin", [{ sid: "103" + String(k).padStart(2, "0"), name: "生徒 " + k, ua: "CrOS" }]); check(r.att.status === "waiting", "待機"); }
 assert.throws(() => G.call(stu(41), "stuJoin", [{ sid: "12345", name: "x" }]), /input/); ok++;
+// 番号の形：学年・組・出席番号が school.config.mjs の範囲に合わないものは受けつけない
+for (const bad of ["20301", "19901", "10300", "10399", "1031", "103011"]) { assert.throws(() => G.call(stu(41), "stuJoin", [{ sid: bad, name: "生徒 41" }]), /input/, bad); ok++; }
 let p = G.call(T, "tchPoll", [CLS]); check(p.attempts.length === N && p.counts[CLS] === N, "40人が見える");
 
 // 画面ロックをオンにして開始

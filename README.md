@@ -30,6 +30,27 @@ Google Apps Script（GAS）で動く、教室用のウェブテストです。�
 
 > ウェブページには、ほかのタブを開けないようにする力はありません。この画面ロックは「切りかえを記録して、画面を止める」しくみです。完全に止めたいときは、Google フォームのロックモードや、管理コンソールのキオスク設定などとあわせて使ってください。
 
+## 自分の学校で使う前に（AI といっしょに決めること）
+
+このアプリには、学校ごとに決める箇所があります。先生の見分け方、学年と組、だれが開けるか、記録の扱い、端末の管理です。
+決めることは [docs/setup-questions.md](docs/setup-questions.md) に、おすすめと理由つきの質問としてまとめてあります。答えは [school.config.mjs](school.config.mjs) に書きます。
+
+AI に手伝ってもらうときは、最初に次のように頼みます。AI が質問を1つずつ尋ねてくるので、答えていきます。
+
+```text
+このリポジトリ（https://github.com/aur1nk0/gas-chromebook-test-demo）のテストアプリを、自分の学校で使いたいです。
+まず docs/setup-questions.md を読んでください。そこにある質問を Q1 から1問ずつ、おすすめと理由を添えて、わたしに尋ねてください。
+わたしが答えるまで、コードを直したり、公開の手順に進んだりしないでください。
+学校の決まりにかかわることで、わたしが分からないと答えた項目は、だれに確かめればよいかを教えてください。
+メールアドレスや生徒の名前は、会話には書きません。
+```
+
+- Gemini のチャットで進める場合は、上の文といっしょに `docs/setup-questions.md` と `school.config.mjs` の中身を貼りつけます。
+- Gemini CLI などリポジトリの中で動く AI は、`GEMINI.md`・`AGENTS.md` を読んで、同じ進め方をします。
+- 決めていない項目が残っていると、`node build.mjs` が一覧を出します。`node check-config.mjs --strict` は、残っているとエラーで止まります。
+
+Node.js を使わずに `dist` を貼りつけるだけの場合、設定は3か所に入っています（`Data.gs` の `var CONFIG=`、`Student.html` と `Teacher.html` の中の `const CONFIG=`、画面の題）。3か所を同じ値に直す必要があるので、設定を変えるときは Node.js で組み立て直すほうが確実です。
+
 ## 使い方（clasp を使う場合）
 
 Node.js 18 以上と [clasp](https://github.com/google/clasp) が必要です。
@@ -54,6 +75,7 @@ clasp を使わない場合は、`dist` の5つのファイルの中身を、新
 
 ## 先生として扱うアカウント
 
+どの決め方にするかは、[docs/setup-questions.md](docs/setup-questions.md) の Q1 で決めます（おすすめは、メールアドレスを書いておく方法です）。
 最初に教師用画面を開けるのは、スクリプトの所有者だけです。ほかの先生を加えるには、「プロジェクトの設定」→「スクリプト プロパティ」に次のどちらかを書きます。
 
 | プロパティ | 書く内容 |
@@ -90,6 +112,10 @@ node local/server.mjs 8777  # 画面の確認（生徒用 http://localhost:8777/
 
 | 場所 | 中身 |
 | --- | --- |
+| `school.config.mjs` | 学校ごとに決める設定（先生の決め方、学年・組、名前、公開の範囲、初期値） |
+| `docs/setup-questions.md` | 設定を決めるための質問（おすすめと理由つき）。AI はこれを作成者に尋ねる |
+| `check-config.mjs` | 決めていない設定が残っていないかを知らせる |
+| `AGENTS.md`・`GEMINI.md` | このリポジトリで作業する AI への指示 |
 | `questions.mjs` | 問題・正答・解説 → `src/Data.gs`、`src/client/bank.js` |
 | `src/Code.gs` | サーバー側（受験データ、採点、教師の操作） |
 | `src/client/` | 生徒と先生の画面 |

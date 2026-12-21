@@ -4,6 +4,12 @@
 // 問題を変えるときは、下の DOMAINS・PARTS・passage・ITEMS を書きかえる。合計100点になるようにする
 import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
+import config from "./school.config.mjs";
+import { problems } from "./check-config.mjs";
+{ const p = problems(); if (p.length) throw new Error("school.config.mjs を直してください：\n" + p.join("\n")); }
+// 画面に渡す設定（先生の決め方などは入れない）とサーバー用の設定
+const CONFIG_PUB = { grade: config.grade, classes: config.classes, maxNumber: config.maxNumber, title: config.title, subtitle: config.subtitle || "", defaultMinutes: config.defaultMinutes, lockDefault: !!config.lockDefault };
+const CONFIG_SRV = { ...CONFIG_PUB, teacher: { mode: config.teacher.mode, pattern: config.teacher.mode === "pattern" ? config.teacher.pattern : "" } };
 const sortc = (a) => [...a].sort((x, y) => x.toLowerCase() < y.toLowerCase() ? -1 : x.toLowerCase() > y.toLowerCase() ? 1 : x < y ? -1 : 1);
 
 const DOMAINS = { D1: "動物", D2: "世界と日本", D3: "スポーツ", D7: "読解" };
@@ -59,6 +65,6 @@ for (const row of ITEMS) {
 const total = items.reduce((s, i) => s + i.pts, 0); if (total !== 100) throw new Error("配点 " + total);
 const domPts = {}; items.forEach((i) => (domPts[i.dom] = (domPts[i.dom] || 0) + i.pts));
 const forms = { 1: { items, passage, gloss: pgloss } };
-fs.writeFileSync(path.join(here, "src", "Data.gs"), `// 自動生成（questions.mjs）。問題と解答キー。サーバー側だけで使う\nvar DOMAINS=${JSON.stringify(DOMAINS)};\nvar PARTS=${JSON.stringify(PARTS)};\nvar DOM_PTS=${JSON.stringify(domPts)};\nvar FORMS=${JSON.stringify(forms)};\nvar KEY=${JSON.stringify(key)};\n`);
-fs.writeFileSync(path.join(here, "src", "client", "bank.js"), `// 自動生成（questions.mjs）\nexport const DOMAINS=${JSON.stringify(DOMAINS)};\nexport const PARTS=${JSON.stringify(PARTS)};\nexport const DOM_PTS=${JSON.stringify(domPts)};\nexport const FORMS=${JSON.stringify(forms)};\n`);
+fs.writeFileSync(path.join(here, "src", "Data.gs"), `// 自動生成（questions.mjs）。問題と解答キー。サーバー側だけで使う\nvar CONFIG=${JSON.stringify(CONFIG_SRV)};\nvar DOMAINS=${JSON.stringify(DOMAINS)};\nvar PARTS=${JSON.stringify(PARTS)};\nvar DOM_PTS=${JSON.stringify(domPts)};\nvar FORMS=${JSON.stringify(forms)};\nvar KEY=${JSON.stringify(key)};\n`);
+fs.writeFileSync(path.join(here, "src", "client", "bank.js"), `// 自動生成（questions.mjs）\nexport const CONFIG=${JSON.stringify(CONFIG_PUB)};\nexport const DOMAINS=${JSON.stringify(DOMAINS)};\nexport const PARTS=${JSON.stringify(PARTS)};\nexport const DOM_PTS=${JSON.stringify(domPts)};\nexport const FORMS=${JSON.stringify(forms)};\n`);
 console.log("items", items.length, "points", total, domPts);
