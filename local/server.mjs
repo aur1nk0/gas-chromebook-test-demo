@@ -15,6 +15,7 @@ export function makeGas() {
   const props = new Map(), cache = new Map(), sheets = {};
   let who = "";
   const stats = { calls: 0, maxProps: 0 };
+  const hooks = { onTryLock: null }; // ロックを待つ間に、ほかの処理が割りこんだ場面を作る（1回だけ呼ぶ）
   const Props = {
     getProperty: (k) => (props.has(k) ? props.get(k) : null),
     setProperty: (k, v) => { v = String(v); if (Buffer.byteLength(k) + Buffer.byteLength(v) > 9 * 1024) throw new Error("プロパティが 9KB をこえました：" + k); props.set(k, v); const t = [...props].reduce((s, [a, b]) => s + Buffer.byteLength(a) + Buffer.byteLength(b), 0); if (t > 500 * 1024) throw new Error("プロパティの合計が 500KB をこえました"); stats.maxProps = Math.max(stats.maxProps, t); return Props; },
@@ -39,14 +40,14 @@ export function makeGas() {
     };
     return sh;
   }
-  const book = { getId: () => "LOCAL", getUrl: () => "http://localhost/sheet", getSheetByName: (n) => (sheets[n] ? sheetObj(n) : null), getSheets: () => [sheetObj(Object.keys(sheets)[0] || "シート1")] };
+  const book = { getId: () => "LOCAL", getUrl: () => "http://localhost/sheet", getSheetByName: (n) => (sheets[n] ? sheetObj(n) : null), insertSheet: (n) => sheetObj(n), getSheets: () => [sheetObj(Object.keys(sheets)[0] || "シート1")] };
   const ctx = vm.createContext({
     console, JSON, Date, Math,
     PropertiesService: { getScriptProperties: () => Props },
     CacheService: { getScriptCache: () => Cache },
-    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => { const f = hooks.onTryLock; hooks.onTryLock = null; f?.(); return true; }, releaseLock() {} }) },
     Session: { getActiveUser: () => ({ getEmail: () => who }), getEffectiveUser: () => ({ getEmail: () => OWNER }) },
-    SpreadsheetApp: { create: () => book, openById: () => book },
+    SpreadsheetApp: { create: () => book, openById: () => book, flush() {} },
     Utilities: { formatDate: (d) => d.toTimeString().slice(0, 8) },
     Logger: { log: console.log },
   });
@@ -57,7 +58,7 @@ export function makeGas() {
       who = email; stats.calls++;
       return JSON.parse(JSON.stringify(ctx[fn](...args) ?? null));
     },
-    props, cache, sheets, stats, ctx,
+    props, cache, sheets, stats, hooks, ctx,
   };
 }
 

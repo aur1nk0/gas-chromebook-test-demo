@@ -149,5 +149,46 @@ check(G.call(stu(2), "stuHello", []).att === null, "受け直せる");
   check(!G.call(R(11), "stuHello", []).rooms.some((r) => r.id === A) && G.call(T, "tchPoll", ["1"]).rooms.find((r) => r.id === A).hidden, "片づけた教室は選択肢から消える");
   r = G.call(R(2), "stuResult", []); check(r.released, "片づけたあとも結果は見られる");
 }
+// 記録の重複：1人の記録は、記録シートでも教師用画面でもいつも1つ
+{ const D = (n) => `d${n}@school.example`, rowsOf = (e) => G.sheets["記録"].slice(1).filter((r) => r[0] === e);
+  const run = (room, ids, submit) => { // 入室 → 開始 → 終了 → 2分たつ
+    ids.forEach((n) => G.call(D(n), "stuJoin", [{ sid: "102" + String(n).padStart(2, "0"), name: "重複 " + n, room, tid: "d" + n }]));
+    G.call(T, "tchAct", [room, "start", { durationMin: 20, form: 1 }]);
+    ids.forEach((n) => { G.call(D(n), "stuSync", [{ tid: "d" + n, start: true }]); if (submit) G.call(D(n), "stuSync", [{ tid: "d" + n, submit: "self" }]); });
+    G.call(T, "tchAct", [room, "stop"]);
+    const s = JSON.parse(G.props.get("s:" + room)); s.endAt -= 3 * 60000; G.props.set("s:" + room, JSON.stringify(s)); G.cache.delete("s:" + room);
+  };
+  const add = (name) => G.call(T, "tchRoom", ["add", { name }]).id, bad = [];
+  const see = (c, m) => { if (c) ok++; else bad.push(m); };
+  // 1. 教師用画面が2つ開いていて、同時に記録を移す
+  const A = add("重複A"); run(A, [1, 2, 3], true);
+  G.hooks.onTryLock = () => G.call(T, "tchPoll", [A]);
+  let q = G.call(T, "tchPoll", [A]);
+  see([1, 2, 3].every((n) => rowsOf(D(n)).length === 1), "同時に移すと記録シートに重複：" + rowsOf(D(1)).length + "行");
+  see(q.attempts.length === 3 && q.counts[A] === 3, "同時に移すと画面に重複：" + q.attempts.length + "人");
+  // 2. シートに書いたあと、プロパティを消す前に処理が止まった → 次の回にもう一度移す
+  const B = add("重複B"); run(B, [4], true);
+  const keep = G.props.get("a:" + D(4)); G.call(T, "tchPoll", [B]); G.props.set("a:" + D(4), keep); G.call(T, "tchPoll", [B]);
+  see(rowsOf(D(4)).length === 1, "途中で止まると重複：" + rowsOf(D(4)).length + "行");
+  see(!G.props.get("a:" + D(4)), "やり直しでプロパティは片づく");
+  // 3. 未提出のまま記録シートへ移った生徒が、もう一度入室する
+  const C = add("重複C"), C2 = add("重複C2"); run(C, [5], false); G.call(T, "tchPoll", [C]);
+  G.call(D(5), "stuJoin", [{ sid: "10205", name: "重複 5", room: C2, tid: "x" }]);
+  see(!G.props.get("a:" + D(5)), "入室し直すと移した記録が復活する");
+  G.call(T, "tchPoll", [C]); see(rowsOf(D(5)).length === 1, "入室し直すと重複：" + rowsOf(D(5)).length + "行");
+  // 4. すでに重複した記録：画面では1つにまとめ、cleanDuplicates で控えのシートへ移す。提出ずみを優先して残す
+  const good = rowsOf(D(1))[0], old = good.slice(), oa = JSON.parse(old[10]); oa.status = "active"; oa.updatedAt += 9999; old[10] = JSON.stringify(oa);
+  G.sheets["記録"].splice(1, 0, old, good.slice()); G.cache.clear();
+  q = G.call(T, "tchPoll", [A]); see(q.attempts.filter((a) => a.email === D(1)).length === 1 && q.attempts.find((a) => a.email === D(1)).status === "submitted", "すでにある重複が画面に出る");
+  see(G.call(T, "tchAll", []).attempts.filter((a) => a.email === D(1)).length === 1, "成績タブに重複が出る");
+  if (G.ctx.cleanDuplicates) {
+    const before = new Set(G.sheets["記録"].slice(1).map((r) => r[0])).size; G.ctx.cleanDuplicates();
+    see(rowsOf(D(1)).length === 1 && JSON.parse(rowsOf(D(1))[0][10]).status === "submitted" && G.sheets["記録"].length === before + 1, "片づけで1人1行になり、だれも消えない");
+    see(G.sheets["重複の控え"].length >= 3, "消さずに控えへ移す");
+  } else bad.push("cleanDuplicates がない");
+  // 5. 記録を消すと、重複していた行もすべて消える
+  G.sheets["記録"].push(rowsOf(D(2))[0].slice()); G.call(T, "tchDelete", [D(2)]); see(rowsOf(D(2)).length === 0, "消しても残る：" + rowsOf(D(2)).length + "行");
+  assert.deepEqual(bad, []);
+}
 console.log(`OK ${ok} 件。プロパティの最大使用量 ${(before / 1024).toFixed(1)} KB（40人・受験中）／呼び出し ${G.stats.calls} 回`);
 console.log("記録シートの例：", G.sheets["記録"][1].slice(0, 10).join(" | "));

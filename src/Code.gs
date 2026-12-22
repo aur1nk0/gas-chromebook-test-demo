@@ -136,10 +136,10 @@ function stuJoin(p) {
   var room = String(p.room || m.cls), rm = findRoom_(room);
   if (!rm || rm.hidden || getSession_(room).state === 'closed') throw new Error('room');
   var a = getAtt_(email);
-  if (a && a.status === 'submitted') return stuHello();
+  if (a && a.status !== 'waiting') return stuHello(); // 開始したあとの記録は書きなおさない（記録シートへ移した記録が、もう1つできるのを防ぐ）
   if (!a) {
     a = { cls: m.cls, sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), room: room, joinedAt: now, updatedAt: now };
-  } else if (a.status === 'waiting') { // 待機中なら番号・氏名を直せる。あとから開いたタブが受験するタブになる
+  } else { // 待機中なら番号・氏名を直せる。あとから開いたタブが受験するタブになる
     a.cls = m.cls; a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.room = room; a.updatedAt = now;
   }
   setJ_('a:' + email, a);
@@ -242,10 +242,10 @@ function tchPoll(room) {
   });
   var moved = archive_(live, sessions, now);
   if (moved.length) live = live.filter(function (a) { return moved.indexOf(a.email) < 0; });
-  var arc = archived_();
+  var every = onePer_(live.concat(archived_()));
   var counts = {};
-  live.concat(arc).forEach(function (a) { var k = roomOf_(a); counts[k] = (counts[k] || 0) + 1; });
-  var list = live.concat(arc).filter(function (a) { return roomOf_(a) === String(room); });
+  every.forEach(function (a) { var k = roomOf_(a); counts[k] = (counts[k] || 0) + 1; });
+  var list = every.filter(function (a) { return roomOf_(a) === String(room); });
   var hb = C_().getAll(list.map(function (a) { return 'hb:' + a.email; }));
   list = list.map(function (a) { return slim_(a, hb, unlock, sessions[roomOf_(a)]); });
   return { now: now, rooms: rooms, sessions: sessions, counts: counts, attempts: list, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
@@ -259,8 +259,19 @@ function tchAll() {
     if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
     else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
   });
-  var list = live.concat(archived_()).map(function (a) { return slim_(a, {}, unlock, sessions[roomOf_(a)]); });
+  var list = onePer_(live.concat(archived_())).map(function (a) { return slim_(a, {}, unlock, sessions[roomOf_(a)]); });
   return { now: now, rooms: rooms, sessions: sessions, attempts: list };
+}
+/* 同じ生徒の記録が2つあるときに残すほう：提出ずみ → 新しいもの → 答えた数が多いもの */
+function better_(x, y) {
+  var rank = { submitted: 2, active: 1 }, d = (rank[x.status] || 0) - (rank[y.status] || 0) || (x.updatedAt || 0) - (y.updatedAt || 0) || (x.answered || 0) - (y.answered || 0);
+  return d >= 0 ? x : y;
+}
+/** 1人（メールアドレス）につき記録を1つにする */
+function onePer_(list) {
+  var m = {}, order = [];
+  list.forEach(function (a) { if (m[a.email]) m[a.email] = better_(m[a.email], a); else { m[a.email] = a; order.push(a.email); } });
+  return order.map(function (e) { return m[e]; });
 }
 function slim_(a, hb, unlock, s) {
   var x = JSON.parse(JSON.stringify(a));
@@ -345,10 +356,16 @@ function tchUnlock(emails) {
 /** 受験記録を消す（再受験させるとき） */
 function tchDelete(email) {
   needTeacher_();
-  P_().deleteProperty('a:' + email); P_().deleteProperty('u:' + email);
-  C_().removeAll(['arc:' + email, 'hb:' + email, 'archived']);
-  var row = findRow_(email);
-  if (row) row.sheet.deleteRow(row.row);
+  var lock = LockService.getScriptLock(); lock.waitLock(20000); // 記録シートへ移す処理と重ならないように
+  try {
+    P_().deleteProperty('a:' + email); P_().deleteProperty('u:' + email);
+    if (P_().getProperty('SHEET_ID')) {
+      var sh = sheet_(), rows = emailRows_(sh)[email] || [];
+      rows.slice().reverse().forEach(function (n) { sh.deleteRow(n); }); // 重複していた行もすべて消す
+      SpreadsheetApp.flush();
+    }
+    C_().removeAll(['arc:' + email, 'hb:' + email, 'archived']);
+  } finally { lock.releaseLock(); }
   return { ok: true };
 }
 
@@ -388,21 +405,73 @@ function findRow_(email) {
   }
   return null;
 }
+/** 記録シートの { メール: [行番号, …] } */
+function emailRows_(sh) {
+  var n = sh.getLastRow(), out = {};
+  if (n > 1) sh.getRange(2, 1, n - 1, 1).getValues().forEach(function (r, i) { var e = String(r[0]).toLowerCase(); if (e) (out[e] = out[e] || []).push(i + 2); });
+  return out;
+}
+/**
+ * 終了から2分たった教室の記録を記録シートへ移す。何度・同時に呼ばれても、1人1行のままになるようにしている。
+ *   ・ロックを取ってからプロパティを読みなおす（待つ間に、ほかの画面がもう移しているかもしれない）
+ *   ・すでに行がある生徒は、書き足さずにその行を使う（前の回が、書いたあとに途中で止まったかもしれない）
+ */
 function archive_(live, sessions, now) {
   var ready = live.filter(function (a) { var s = sessions[roomOf_(a)]; return a.form && s && s.state === 'closed' && now - (s.endAt || 0) > ARCHIVE_AFTER && (a.status === 'submitted' || a.status === 'active'); });
   if (!ready.length) return [];
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(3000)) return [];
   try {
-    var sh = sheet_(), rows = ready.map(function (a) {
-      var r = grade_(a, FORMS[a.form], KEY);
-      var vio = a.violations.map(function (v) { return Utilities.formatDate(new Date(v.t), 'Asia/Tokyo', 'HH:mm:ss') + ' ' + v.k + (v.d ? '(' + v.d + ')' : ''); }).join(' / ');
-      return [a.email, +a.cls, a.sid, a.name, a.form, a.status === 'submitted' ? (a.how === 'time' ? '提出（時間切れ）' : '提出') : '未提出で終了', r.score, a.submittedAt ? new Date(a.submittedAt) : '', a.vcount, vio, JSON.stringify(a)];
+    var all = P_().getProperties(), sh = sheet_(), rowsOf = emailRows_(sh), add = [];
+    var emails = ready.map(function (a) { return a.email; });
+    var list = emails.filter(function (e) { return all['a:' + e]; }).map(function (e) { return JSON.parse(all['a:' + e]); })
+      .filter(function (a) { return a.form && a.status !== 'waiting'; });
+    list = list.map(function (a) {
+      var n = (rowsOf[a.email] || [])[0];
+      if (!n) { add.push(record_(a)); return a; }
+      var old = JSON.parse(sh.getRange(n, 11, 1, 1).getValues()[0][0] || '{}'), best = better_(a, old);
+      if (best === a) sh.getRange(n, 1, 1, HEAD.length).setValues([record_(a)]);
+      return best;
     });
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, HEAD.length).setValues(rows);
-    ready.forEach(function (a) { P_().deleteProperty('a:' + a.email); P_().deleteProperty('u:' + a.email); C_().put('arc:' + a.email, JSON.stringify(a), 21600); });
+    if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, HEAD.length).setValues(add);
+    SpreadsheetApp.flush(); // シートに確実に書いてから、プロパティを消し、ロックをはなす
+    list.forEach(function (a) { P_().deleteProperty('a:' + a.email); P_().deleteProperty('u:' + a.email); C_().put('arc:' + a.email, JSON.stringify(a), 21600); });
     C_().remove('archived');
-    return ready.map(function (a) { return a.email; });
+    return emails;
+  } finally { lock.releaseLock(); }
+}
+/** 記録シートの1行 */
+function record_(a) {
+  var r = grade_(a, FORMS[a.form], KEY);
+  var vio = a.violations.map(function (v) { return Utilities.formatDate(new Date(v.t), 'Asia/Tokyo', 'HH:mm:ss') + ' ' + v.k + (v.d ? '(' + v.d + ')' : ''); }).join(' / ');
+  return [a.email, +a.cls, a.sid, a.name, a.form, a.status === 'submitted' ? (a.how === 'time' ? '提出（時間切れ）' : '提出') : '未提出で終了', r.score, a.submittedAt ? new Date(a.submittedAt) : '', a.vcount, vio, JSON.stringify(a)];
+}
+/**
+ * すでに重複している行を片づける。スクリプト エディタで所有者が1回実行する。
+ * 1人につき1行（提出ずみ → 新しいもの を優先）を残し、ほかの行は消さずに「重複の控え」シートへ移す。
+ */
+function cleanDuplicates() {
+  needTeacher_();
+  if (!P_().getProperty('SHEET_ID')) return;
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = sheet_(), n = sh.getLastRow(), best = {}, extra = [];
+    if (n > 1) sh.getRange(2, 1, n - 1, HEAD.length).getValues().forEach(function (v, i) {
+      var e = String(v[0]).toLowerCase(); if (!e || !v[10]) return;
+      var x = { row: i + 2, values: v, a: JSON.parse(v[10]) }, y = best[e];
+      if (!y) { best[e] = x; return; }
+      if (better_(y.a, x.a) === y.a) extra.push(x); else { extra.push(y); best[e] = x; }
+    });
+    if (extra.length) {
+      var ss = book_(), bk = ss.getSheetByName('重複の控え');
+      if (!bk) { bk = ss.insertSheet('重複の控え'); bk.getRange(1, 1, 1, HEAD.length).setValues([HEAD]); }
+      bk.getRange(bk.getLastRow() + 1, 1, extra.length, HEAD.length).setValues(extra.map(function (x) { return x.values; }));
+      SpreadsheetApp.flush(); // 控えを書いてから行を消す
+      extra.map(function (x) { return x.row; }).sort(function (p, q) { return q - p; }).forEach(function (r) { sh.deleteRow(r); });
+      SpreadsheetApp.flush();
+      C_().removeAll(['archived'].concat(extra.map(function (x) { return 'arc:' + String(x.values[0]).toLowerCase(); })));
+    }
+    Logger.log('重複していた ' + extra.length + ' 行を「重複の控え」シートへ移しました。残りは ' + Object.keys(best).length + ' 人・1人1行です。');
   } finally { lock.releaseLock(); }
 }
 
