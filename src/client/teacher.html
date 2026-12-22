@@ -13,6 +13,15 @@
 .lockrow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
 .lockrow .note { flex:1; min-width:240px; }
 .neterr { background: var(--bad-weak); color: var(--bad); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; display:flex; gap:8px; align-items:center; }
+.clsrow { display:flex; flex-wrap:wrap; }
+.clsrow button { flex: 1 0 92px; }
+.clsrow button.extra { flex: 0 1 auto; min-width: 150px; padding: 10px 14px; background: var(--pri-weak); }
+.clsrow button.extra b { font-size: 15px; }
+.clsrow button.extra.on { background: var(--ink); }
+.clsrow .addroom { flex: 0 0 auto; display:flex; align-items:center; justify-content:center; gap:6px; padding: 10px 14px; border:1px dashed var(--line); background: transparent; box-shadow:none; color: var(--pri); }
+.clsrow .addroom b { font-size: 15px; display:inline; }
+.roomadd .row { margin-top: 12px; }
+select.sm { padding: 4px 8px; font-size: 13px; width: auto; }
 </style>
 </head>
 <body>
@@ -32,6 +41,11 @@
   <section id="run" class="hide">
     <p class="neterr hide" id="netErr"><span class="mi">wifi_off</span>サーバーから最新の状況を読みこめませんでした。自動でやり直しています。</p>
     <div class="clsrow" id="clsRow"></div>
+    <form class="card roomadd hide" id="roomAdd">
+      <h2>教室を追加</h2>
+      <p class="lead">少人数授業などで、組とは別に試験を行う教室を追加します。開始・終了・画面ロック・返却は、教室ごとに別々に行えます。日や時間をずらして実施するときも、グループごとに教室を追加してください。生徒は入室のときに、ここで付けた名前の教室を選びます。</p>
+      <div class="row"><input class="t" id="roomNm" maxlength="30" placeholder="例：1組 少人数A（301教室）" style="flex:1;min-width:240px"><button class="btn" type="submit"><span class="mi">add</span>追加する</button><button class="btn ghost" type="button" id="roomCancel">やめる</button></div>
+    </form>
     <div class="card">
       <div class="ctl">
         <div><h2 id="runTitle"></h2><p class="lead" id="runState"></p></div>
@@ -46,6 +60,7 @@
         <button class="btn danger hide" id="stop"><span class="mi">stop</span>終了する</button>
         <button class="btn soft hide" id="release"><span class="mi">assignment_return</span>結果を返却する</button>
         <button class="btn ghost hide" id="reset">やり直せる状態にもどす</button>
+        <button class="btn ghost hide" id="hideRoom"><span class="mi">inventory_2</span>この教室を片づける</button>
       </div>
       <div class="lockrow"><button class="btn ghost" id="lockSw" aria-pressed="false"><span class="mi">lock</span><span id="lockSwTx">画面ロック：オフ</span></button><span class="note" id="lockNote"></span><button class="btn soft hide" id="unlockAll"></button></div>
       <div class="kpis" id="kpis"></div>

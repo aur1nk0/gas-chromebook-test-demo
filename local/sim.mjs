@@ -101,5 +101,53 @@ check(G.call(stu(2), "stuHello", []).att === null, "受け直せる");
   G.call(T, "tchAct", ["5", "release", true]);
   r = G.call(A, "stuResult", []); check(r.released && r.F && r.F.items.length === NQ, "結果といっしょに問題を返す");
 }
+
+// 少人数授業：1つの組を2つの教室に分け、別々の時間に実施する／ほかの組の生徒が入る教室もある
+{ const R = (n) => `g${n}@school.example`, rid = (name) => G.call(T, "tchPoll", ["1"]).rooms.find((r) => r.name === name).id;
+  let x = G.call(T, "tchRoom", ["add", { name: "1組 少人数A" }]); const A = x.id;
+  x = G.call(T, "tchRoom", ["add", { name: "1組 少人数B" }]); const B = x.id;
+  check(A !== B && rid("1組 少人数B") === B, "教室を追加できる");
+  assert.throws(() => G.call(T, "tchRoom", ["add", { name: "1組 少人数A" }]), /same name/); ok++;
+  assert.throws(() => G.call(stu(1), "tchRoom", ["add", { name: "x" }]), /teacher/); ok++;
+  let h = G.call(R(1), "stuHello", []); check(h.rooms.some((r) => r.id === A) && h.rooms.some((r) => r.id === B), "生徒の選択肢に追加した教室が出る");
+  for (let k = 1; k <= 6; k++) G.call(R(k), "stuJoin", [{ sid: "101" + String(k).padStart(2, "0"), name: "少人数 " + k, room: k <= 3 ? A : B, tid: "t" + k }]);
+  G.call(R(7), "stuJoin", [{ sid: "10207", name: "二組 七", room: B, tid: "t7" }]); // 2組の生徒が B に入る
+  G.call(R(8), "stuJoin", [{ sid: "10108", name: "組のまま", tid: "t8" }]); // 教室を選ばない → 1組の教室
+  assert.throws(() => G.call(R(9), "stuJoin", [{ sid: "10109", name: "まちがい", room: "nope" }]), /room/); ok++;
+  p = G.call(T, "tchPoll", [A]); check(p.attempts.length === 3 && p.counts[A] === 3 && p.counts[B] === 4, "教室ごとの名簿と人数");
+  check(G.call(T, "tchPoll", ["1"]).attempts.some((a) => a.email === R(8)), "選ばなかった生徒は組の教室");
+  // A だけ開始。B は待機のまま
+  G.call(T, "tchAct", [A, "lock", true]);
+  G.call(T, "tchAct", [A, "start", { durationMin: 20, form: F3, lock: true }]);
+  for (let k = 1; k <= 6; k++) { const r = G.call(R(k), "stuSync", [{ tid: "t" + k, start: true, wantF: true }]); check(k <= 3 ? r.status === "active" && r.F && r.form === F3 : r.status === "waiting" && !r.F, "A だけ始まる " + k); }
+  // A のロックは B に効かない
+  let r = G.call(R(1), "stuSync", [{ tid: "t1", vio: [{ t: Date.now(), k: "hidden", c: 1 }], lock: true }]); check(r.locked, "A でロック");
+  r = G.call(R(4), "stuSync", [{ tid: "t4", vio: [{ t: Date.now(), k: "hidden", c: 1 }], lock: true }]); check(!r.locked, "B はロックしない（B はオフ）");
+  // 教室のまちがいを先生が直す（待機中だけ）
+  check(G.call(T, "tchMove", [[R(6), R(1)], A]).moved === 1, "待機中の生徒だけ移せる");
+  r = G.call(R(6), "stuSync", [{ tid: "t6", start: true }]); check(r.room === A && r.status === "active", "移した生徒は A の試験に入る");
+  // 実施中の教室は片づけられない
+  assert.throws(() => G.call(T, "tchRoom", ["hide", { id: A }]), /open/); ok++;
+  // A を終了・返却。B はまだ
+  G.call(T, "tchAct", [A, "stop"]); G.call(T, "tchAct", [A, "release", true]);
+  r = G.call(R(2), "stuResult", []); check(r.released, "A は返却された");
+  h = G.call(R(10), "stuHello", []); check(!h.rooms.some((r) => r.id === A) && h.rooms.some((r) => r.id === B), "終わった教室は選択肢から消える");
+  assert.throws(() => G.call(R(10), "stuJoin", [{ sid: "10110", name: "おそい", room: A }]), /room/); ok++;
+  // 別の時間に B を開始（別のフォーム）
+  G.call(T, "tchAct", [B, "start", { durationMin: 20, form: F5 }]);
+  r = G.call(R(4), "stuSync", [{ tid: "t4", start: true, wantF: true }]); check(r.status === "active" && r.form === F5, "B はあとから別のフォームで始まる");
+  r = G.call(R(7), "stuSync", [{ tid: "t7", start: true }]); check(r.status === "active", "2組の生徒も B で受けられる");
+  check(!G.call(R(4), "stuResult", []).released, "B は返却前");
+  // A は終了から2分で記録シートへ移る。B は受験中のまま
+  const sA = JSON.parse(G.props.get("s:" + A)); sA.endAt -= 3 * 60000; G.props.set("s:" + A, JSON.stringify(sA)); G.cache.delete("s:" + A);
+  p = G.call(T, "tchPoll", [A]);
+  check(!G.props.get("a:" + R(1)) && G.props.get("a:" + R(4)), "A だけ記録シートへ移る");
+  check(p.attempts.length === 4, "移したあとも A の名簿に見える");
+  const tall = G.call(T, "tchAll", []); check(tall.attempts.find((a) => a.email === R(7)).cls === "2", "成績は組でまとめられる（2組の生徒は2組）");
+  G.call(T, "tchAct", [B, "stop"]);
+  G.call(T, "tchRoom", ["hide", { id: A }]);
+  check(!G.call(R(11), "stuHello", []).rooms.some((r) => r.id === A) && G.call(T, "tchPoll", ["1"]).rooms.find((r) => r.id === A).hidden, "片づけた教室は選択肢から消える");
+  r = G.call(R(2), "stuResult", []); check(r.released, "片づけたあとも結果は見られる");
+}
 console.log(`OK ${ok} 件。プロパティの最大使用量 ${(before / 1024).toFixed(1)} KB（40人・受験中）／呼び出し ${G.stats.calls} 回`);
 console.log("記録シートの例：", G.sheets["記録"][1].slice(0, 10).join(" | "));

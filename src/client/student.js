@@ -16,9 +16,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const show = (id) => ["boot", "login", "ready", "test", "done"].forEach((x) => $("#" + x).classList.toggle("hide", x !== id));
 const jitter = (ms) => ms * (0.75 + Math.random() * 0.5);
 
-let me = null;       // { email, sid, name, cls }
+let me = null;       // { email, sid, name, cls, room, roomName }
+let rooms = [];      // 選べる教室 [{ id, name, cls, state }]
 let att = null;      // 受験データ（answers / violations など）
-let sess = null;     // クラスの実施設定 { state, endAt, form, released, lock }
+let sess = null;     // 教室の実施設定 { state, endAt, form, released, lock }
 let items = [], form = null, cur = 0, flags = new Set();
 let phase = "boot";  // boot / login / ready / wait / test / done
 let awaySince = 0, lastV = 0, blurT = 0;
@@ -73,6 +74,9 @@ async function sync() {
 }
 function onState(r, p) {
   sess = r.sess;
+  if (r.room && me && r.room !== me.room) { // 先生が教室を移した：新しい教室の名前を受け取って表示する
+    me.room = r.room; S.rpc("stuHello").then((h) => { me.roomName = h.roomName || ""; $("#waitRoom").textContent = me.roomName; }).catch(() => {});
+  }
   if (r.other) return gone();
   if (r.status === "submitted" && phase !== "done") return toDone();
   if (phase === "test" && r.form) att.form = r.form;
@@ -80,7 +84,7 @@ function onState(r, p) {
   if (r.locked) { lockOk = false; if (!locked) showLock(); else drawLock(); }
   else if (locked && !pend.lock && !p.lock) { lockOk = true; drawLock(); }
   if (phase === "wait" && sess?.state === "open" && S.now() < sess.endAt) { if (r.F) startTest(r.F); else { pend.start = true; pend.wantF = true; } }
-  else if (phase === "wait" && sess?.state === "closed") $("#wait h2").textContent = "このクラスの試験は終了しています";
+  else if (phase === "wait" && sess?.state === "closed") $("#wait h2").textContent = "この教室の試験は終了しています";
   else if (phase === "test" && (sess?.state === "closed" || (sess?.endAt && S.now() >= sess.endAt))) submit("time");
 }
 
@@ -91,8 +95,9 @@ function onState(r, p) {
   if (!r) { $("#bootMsg").textContent = "サーバーにつながりません。ページを読みこみ直してください。"; return; }
   me = { email: r.email };
   $("#acct").textContent = r.email;
-  if (!r.att) { phase = "login"; show("login"); return; }
-  att = r.att; sess = r.sess; helloF = r.F; Object.assign(me, { sid: att.sid, name: att.name, cls: att.cls });
+  rooms = r.rooms || [];
+  if (!r.att) { toLogin(); return; }
+  att = r.att; sess = r.sess; helloF = r.F; Object.assign(me, { sid: att.sid, name: att.name, cls: att.cls, room: att.room || att.cls, roomName: r.roomName });
   if (att.status === "submitted") return toDone();
   const bk = bkGet();
   if (att.status === "active" && bk?.final && bk.form === att.form) return sendFinal(bk.final); // 提出が届いていなかった：そのまま送り直す
@@ -105,30 +110,53 @@ function onState(r, p) {
   } else if (att.status === "waiting") $("#backBtn").classList.add("hide");
 })();
 
-/* ---------- ① 番号と氏名 ---------- */
+/* ---------- ① 番号と氏名（と教室） ----------
+   教室の選択肢は、自分の組の教室と、先生が追加した教室（終了していないもの）。追加した教室がなければ、選ばずに自分の組で受ける */
+const clsOf = (sid) => { const m = /^(\d)(\d\d)(\d\d)$/.exec(sid); return m && +m[1] === CONFIG.grade && CONFIG.classes.includes(+m[2]) && +m[3] >= 1 && +m[3] <= CONFIG.maxNumber ? String(+m[2]) : ""; }; // 組（番号の形が合わなければ空）
+function drawRooms() {
+  const c = clsOf(normSid($("#sid").value)), extra = rooms.filter((r) => !r.cls), mine = rooms.find((r) => r.cls && r.cls === c);
+  $("#roomBox").classList.toggle("hide", !extra.length);
+  if (!extra.length) return;
+  const keep = $("#room").value || me?.room || "";
+  const opts = [...(mine ? [mine] : []), ...extra];
+  $("#room").innerHTML = `<option value="">えらんでください</option>` + opts.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}${r.state === "open" ? "（実施中）" : ""}</option>`).join("");
+  if (opts.some((r) => r.id === keep)) $("#room").value = keep;
+}
+function toLogin() { phase = "login"; show("login"); drawRooms(); }
+const normSid = (v) => v.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248));
+$("#sid").addEventListener("input", drawRooms);
 $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const sid = $("#sid").value.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248)), name = $("#nm").value.trim().replace(/\s+/g, " ");
-  const m = /^(\d)(\d\d)(\d\d)$/.exec(sid), okSid = m && +m[1] === CONFIG.grade && CONFIG.classes.includes(+m[2]) && +m[3] >= 1 && +m[3] <= CONFIG.maxNumber;
-  if (!okSid) return ($("#loginErr").textContent = `番号は「${CONFIG.grade} ＋ 組（2けた）＋ 出席番号（2けた）」の5けたです。例：${CONFIG.grade}年2組34番 → ${CONFIG.grade}0234`);
+  const sid = normSid($("#sid").value), name = $("#nm").value.trim().replace(/\s+/g, " ");
+  const c = clsOf(sid);
+  if (!c) return ($("#loginErr").textContent = `番号は「${CONFIG.grade} ＋ 組（2けた）＋ 出席番号（2けた）」の5けたです。例：${CONFIG.grade}年2組34番 → ${CONFIG.grade}0234`);
   if (name.length < 2) return ($("#loginErr").textContent = "氏名を入力してください。");
-  me = { ...me, sid, name, cls: String(+m[2]) }; $("#loginErr").textContent = "";
+  const useRoom = !$("#roomBox").classList.contains("hide"), room = useRoom ? $("#room").value : c;
+  if (!room) return ($("#loginErr").textContent = "受ける教室を選んでください。");
+  if (!rooms.some((r) => r.id === room)) return ($("#loginErr").textContent = "自分の組の試験はすでに終了しています。先生に知らせてください。");
+  me = { ...me, sid, name, cls: c, room, roomName: rooms.find((r) => r.id === room).name }; $("#loginErr").textContent = "";
   toReady();
 });
 function toReady() {
   phase = "ready"; show("ready");
   $("#readyWho").innerHTML = `${CONFIG.grade}年${me.cls}組 ${+me.sid.slice(3)}番　<span class="noruby">${esc(me.name)}</span> さん`; // 氏名にはルビを付けない
+  $("#readyRoomName").textContent = me.roomName || "";
+  $("#readyRoom").classList.toggle("hide", !me.roomName);
   $("#readyMsg").textContent = "";
 }
-$("#backBtn").addEventListener("click", () => { phase = "login"; show("login"); $("#sid").value = me.sid || ""; $("#nm").value = me.name || ""; });
+$("#backBtn").addEventListener("click", () => { $("#sid").value = me.sid || ""; $("#nm").value = me.name || ""; toLogin(); });
 $("#goBtn").addEventListener("click", async () => {
   const b = $("#goBtn"); b.disabled = true;
   await enterFs();
   try {
     if (resumed) { pend.vio.push({ t: S.now(), k: "reload", d: "", q: "", c: 1 }); if (sess?.lock) pend.lock = true; }
-    else { const r = await S.rpc("stuJoin", { sid: me.sid, name: me.name, ua: navigator.userAgent, tid: TID }); att = r.att; sess = r.sess; helloF = r.F; if (att.status === "submitted") return toDone(); }
+    else { const r = await S.rpc("stuJoin", { sid: me.sid, name: me.name, room: me.room, ua: navigator.userAgent, tid: TID }); att = r.att; sess = r.sess; helloF = r.F; me.roomName = r.roomName; if (att.status === "submitted") return toDone(); }
     pend.claim = true; // このタブで受験する（ほかのタブは止まる）
-  } catch (e) { $("#readyMsg").textContent = "サーバーにつながりませんでした。もう一度押してください。"; b.disabled = false; return; }
+  } catch (e) {
+    if (String(e.message || e).includes("room")) { $("#readyMsg").textContent = "選んだ教室の試験は終了したか、なくなりました。「入力しなおす」で教室を選びなおしてください。"; S.rpc("stuHello").then((h) => (rooms = h.rooms || [])).catch(() => {}); }
+    else $("#readyMsg").textContent = "サーバーにつながりませんでした。もう一度押してください。";
+    b.disabled = false; return;
+  }
   b.disabled = false; beginWatch();
 });
 
@@ -143,6 +171,7 @@ async function enterFs() {
 function beginWatch() {
   phase = "wait"; show("test"); $("#wait").classList.remove("hide"); document.body.classList.add("lock");
   $("#who").innerHTML = `${esc(me.sid)}　<span class="noruby">${esc(me.name)}</span>`;
+  $("#waitRoom").textContent = me.roomName || "";
   if (att.status === "active" && helloF) startTest(helloF); // 読みこみ直したとき
   sync();
 }

@@ -11,10 +11,14 @@
  * 学校ごとに決める設定（先生の決め方、学年・組、名前など）は school.config.mjs にあり、Data.gs の CONFIG に入る。
  *
  * データの置き場所
- *   受験中：スクリプト プロパティ（a:メール＝受験データ、s:組＝実施の設定、u:メール＝先生が解除したロックの回数）
+ *   受験中：スクリプト プロパティ（a:メール＝受験データ、s:教室＝実施の設定、u:メール＝先生が解除したロックの回数、rooms＝追加した教室）
  *   生存確認：スクリプト キャッシュ（hb:メール）
  *   終了後：スプレッドシート「（テストの名前）_記録」の「記録」シート（終了から2分たつと移す。プロパティの容量をあけるため）
  * 問題と解答キーは Data.gs にあり、生徒には問題だけを送る。採点はサーバーで行う。
+ *
+ * 実施の単位は「教室」。開始・終了・画面ロック・返却は教室ごとに行う。
+ *   はじめから 1〜9組の教室がある（id は '1'〜'9'）。少人数授業などで分けるときは、先生が教室を追加する（id は 'r'＋時刻）。
+ *   生徒は入室のときに教室を選ぶ（選ばなければ自分の組）。成績と分析は、これまでどおり組ごとにまとめる。
  */
 function nf_() { return Object.keys(FORMS).length; } // フォームの数（本番は9、デモは1）。Data.gs より先に読まれても困らないよう関数にする
 function classes_() { return CONFIG.classes.map(String); } // 組の一覧（school.config.mjs）。Data.gs より先に読まれても困らないよう関数にする
@@ -24,6 +28,7 @@ function parseSid_(sid) {
   if (!m || +m[1] !== CONFIG.grade || CONFIG.classes.indexOf(+m[2]) < 0 || +m[3] < 1 || +m[3] > CONFIG.maxNumber) return null;
   return { cls: String(+m[2]), no: +m[3] };
 }
+var MAX_ROOMS = 40;              // 追加できる教室の数（片づけた教室もふくむ）
 var GRACE = 60 * 1000;          // 終了時刻のあとに答えの保存を受けつける時間（通信の遅れ用）
 var ARCHIVE_AFTER = 2 * 60 * 1000;
 var SHEET = '記録';
@@ -101,14 +106,26 @@ function getAtt_(email) {
   return a;
 }
 function unlockOf_(email) { var u = getJ_('u:' + email); return u ? u.unlock || 0 : 0; }
+/* 教室：組の教室（'1'〜'9'）と、先生が追加した教室 */
+function rooms_() {
+  return classes_().map(function (c) { return { id: c, name: CONFIG.grade + '年' + c + '組', cls: c }; }).concat(getJ_('rooms') || []);
+}
+function roomOf_(a) { return a.room || a.cls; } // 教室を選ばずに入った（または以前の）記録は自分の組
+function findRoom_(id) { var r = rooms_().filter(function (x) { return x.id === String(id); }); return r[0] || null; }
+function roomName_(id) { var r = findRoom_(id); return r ? r.name : ''; }
+/** 生徒が選べる教室：片づけていない、終了していない教室 */
+function openRooms_() {
+  return rooms_().filter(function (r) { return !r.hidden; }).map(function (r) { var s = getSession_(r.id); return { id: r.id, name: r.name, cls: r.cls || '', state: s.state }; })
+    .filter(function (r) { return r.state !== 'closed'; });
+}
 function lockedOf_(a, s, unlock) { return !!(s && s.lock && a.status !== 'submitted' && (a.lockN || 0) > unlock); }
 
 /* ---------- 生徒の API ---------- */
 function stuHello() {
   var email = needStudent_(), a = getAtt_(email), now = Date.now();
-  if (!a) return { now: now, email: email, att: null };
-  var s = getSession_(a.cls);
-  return { now: now, email: email, att: a, sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), F: a.status === 'active' && a.form ? FORMS[a.form] : null };
+  if (!a) return { now: now, email: email, att: null, rooms: openRooms_() };
+  var s = getSession_(roomOf_(a));
+  return { now: now, email: email, att: a, roomName: roomName_(roomOf_(a)), rooms: a.status === 'waiting' ? openRooms_() : [], sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), F: a.status === 'active' && a.form ? FORMS[a.form] : null };
 }
 
 function stuJoin(p) {
@@ -116,12 +133,14 @@ function stuJoin(p) {
   var sid = String(p && p.sid || ''), name = String(p && p.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
   var m = parseSid_(sid);
   if (!m || name.length < 2) throw new Error('input');
+  var room = String(p.room || m.cls), rm = findRoom_(room);
+  if (!rm || rm.hidden || getSession_(room).state === 'closed') throw new Error('room');
   var a = getAtt_(email);
   if (a && a.status === 'submitted') return stuHello();
   if (!a) {
-    a = { cls: m.cls, sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), joinedAt: now, updatedAt: now };
+    a = { cls: m.cls, sid: sid, name: name, email: email, form: 0, status: 'waiting', answers: {}, answered: 0, cur: '', violations: [], vcount: 0, startedAt: 0, submittedAt: 0, how: '', ua: String(p.ua || '').slice(0, 120), lockN: 0, tid: String(p.tid || '').slice(0, 24), room: room, joinedAt: now, updatedAt: now };
   } else if (a.status === 'waiting') { // 待機中なら番号・氏名を直せる。あとから開いたタブが受験するタブになる
-    a.cls = m.cls; a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.updatedAt = now;
+    a.cls = m.cls; a.sid = sid; a.name = name; a.tid = String(p.tid || '').slice(0, 24); a.room = room; a.updatedAt = now;
   }
   setJ_('a:' + email, a);
   C_().put('hb:' + email, String(now), 21600);
@@ -140,7 +159,7 @@ function stuSync(p) {
   C_().put('hb:' + email, String(now), 21600);
   var a = getJ_('a:' + email);
   if (!a) { var arc = getAtt_(email); if (arc) return stateFor_(email, arc, now); throw new Error('noatt'); }
-  var s = getSession_(a.cls), changed = false;
+  var s = getSession_(roomOf_(a)), changed = false;
   if (a.status === 'submitted') return stateFor_(email, a, now, s);
   var tid = String(p.tid || '').slice(0, 24);
   if (p.claim && tid) { a.tid = tid; changed = true; }
@@ -175,8 +194,8 @@ function stuSync(p) {
   return out;
 }
 function stateFor_(email, a, now, s) {
-  s = s || getSession_(a.cls);
-  return { now: now, status: a.status, form: a.form, vcount: a.vcount, sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), lockN: a.lockN || 0 };
+  s = s || getSession_(roomOf_(a));
+  return { now: now, status: a.status, form: a.form, vcount: a.vcount, room: roomOf_(a), sess: sessView_(s), locked: lockedOf_(a, s, unlockOf_(email)), lockN: a.lockN || 0 };
 }
 function cleanAnswers_(x, form) {
   var F = FORMS[form], out = {};
@@ -194,7 +213,7 @@ function cleanAnswers_(x, form) {
 function stuResult() {
   var email = needStudent_(), a = getAtt_(email);
   if (!a || !a.form) return { released: false };
-  var s = getSession_(a.cls), now = Date.now();
+  var s = getSession_(roomOf_(a)), now = Date.now();
   if (!s.released || !(a.status === 'submitted' || ended_(s, now))) return { released: false };
   var r = grade_(a, FORMS[a.form], KEY);
   r.released = true; r.F = FORMS[a.form];
@@ -207,45 +226,45 @@ function tchBoot() {
   return { now: Date.now(), email: me_(), key: KEY, classes: classes_(), sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
 }
 
-/** 実施タブ用：全クラスの設定と人数、指定したクラスの受験データ */
-function tchPoll(cls) {
+/** 実施タブ用：全教室の設定と人数、指定した教室の受験データ */
+function tchPoll(room) {
   needTeacher_();
-  var now = Date.now(), all = P_().getProperties(), sessions = {}, live = [], unlock = {};
-  classes_().forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  var now = Date.now(), all = P_().getProperties(), sessions = {}, live = [], unlock = {}, rooms = rooms_();
+  rooms.forEach(function (r) { sessions[r.id] = all['s:' + r.id] ? JSON.parse(all['s:' + r.id]) : { state: 'idle' }; });
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
     else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
   });
-  // 時間切れのクラスを終了にする／終了から2分たったクラスの記録をスプレッドシートへ移す
-  classes_().forEach(function (c) {
-    var s = sessions[c];
-    if (s.state === 'open' && now >= s.endAt) { s.state = 'closed'; putSession_(c, s); }
+  // 時間切れの教室を終了にする／終了から2分たった教室の記録をスプレッドシートへ移す
+  rooms.forEach(function (r) {
+    var s = sessions[r.id];
+    if (s.state === 'open' && now >= s.endAt) { s.state = 'closed'; putSession_(r.id, s); }
   });
   var moved = archive_(live, sessions, now);
   if (moved.length) live = live.filter(function (a) { return moved.indexOf(a.email) < 0; });
   var arc = archived_();
   var counts = {};
-  live.concat(arc).forEach(function (a) { counts[a.cls] = (counts[a.cls] || 0) + 1; });
-  var list = live.concat(arc).filter(function (a) { return a.cls === String(cls); });
+  live.concat(arc).forEach(function (a) { var k = roomOf_(a); counts[k] = (counts[k] || 0) + 1; });
+  var list = live.concat(arc).filter(function (a) { return roomOf_(a) === String(room); });
   var hb = C_().getAll(list.map(function (a) { return 'hb:' + a.email; }));
-  list = list.map(function (a) { return slim_(a, hb, unlock, sessions[a.cls]); });
-  return { now: now, sessions: sessions, counts: counts, attempts: list, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
+  list = list.map(function (a) { return slim_(a, hb, unlock, sessions[roomOf_(a)]); });
+  return { now: now, rooms: rooms, sessions: sessions, counts: counts, attempts: list, sheetUrl: P_().getProperty('SHEET_ID') ? 'https://docs.google.com/spreadsheets/d/' + P_().getProperty('SHEET_ID') + '/edit' : '' };
 }
-/** 成績・分析タブ用：全クラスの受験データ */
+/** 成績・分析タブ用：全員の受験データ */
 function tchAll() {
   needTeacher_();
-  var now = Date.now(), all = P_().getProperties(), sessions = {}, unlock = {}, live = [];
-  classes_().forEach(function (c) { sessions[c] = all['s:' + c] ? JSON.parse(all['s:' + c]) : { state: 'idle' }; });
+  var now = Date.now(), all = P_().getProperties(), sessions = {}, unlock = {}, live = [], rooms = rooms_();
+  rooms.forEach(function (r) { sessions[r.id] = all['s:' + r.id] ? JSON.parse(all['s:' + r.id]) : { state: 'idle' }; });
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('a:') === 0) live.push(JSON.parse(all[k]));
     else if (k.indexOf('u:') === 0) unlock[k.slice(2)] = JSON.parse(all[k]).unlock || 0;
   });
-  var list = live.concat(archived_()).map(function (a) { return slim_(a, {}, unlock, sessions[a.cls]); });
-  return { now: now, sessions: sessions, attempts: list };
+  var list = live.concat(archived_()).map(function (a) { return slim_(a, {}, unlock, sessions[roomOf_(a)]); });
+  return { now: now, rooms: rooms, sessions: sessions, attempts: list };
 }
 function slim_(a, hb, unlock, s) {
   var x = JSON.parse(JSON.stringify(a));
-  x.id = a.email;
+  x.id = a.email; x.room = roomOf_(a);
   x.updatedAt = Math.max(a.updatedAt || 0, +(hb['hb:' + a.email] || 0));
   x.locked = lockedOf_(a, s, unlock[a.email] || 0);
   return x;
@@ -254,8 +273,8 @@ function slim_(a, hb, unlock, s) {
 /** 実施の操作。act = start / plus / stop / release / reset / lock */
 function tchAct(cls, act, arg) {
   needTeacher_();
-  cls = String(cls);
-  if (classes_().indexOf(cls) < 0) throw new Error('cls');
+  cls = String(cls); // 教室の id
+  if (!findRoom_(cls)) throw new Error('room');
   var lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     var s = getJ_('s:' + cls) || { state: 'idle' }, now = Date.now();
@@ -270,6 +289,49 @@ function tchAct(cls, act, arg) {
     putSession_(cls, s);
     return { now: now, sess: s };
   } finally { lock.releaseLock(); }
+}
+/**
+ * 教室の追加・片づけ。op = add（arg = { name }）／ hide（arg = { id }）
+ *   片づけた教室は実施タブと生徒の選択肢から消える（記録は残る）。組の教室は片づけられない
+ */
+function tchRoom(op, arg) {
+  needTeacher_();
+  arg = arg || {};
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var list = getJ_('rooms') || [];
+    if (op === 'add') {
+      var name = String(arg.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (!name) throw new Error('name');
+      if (list.length >= MAX_ROOMS) throw new Error('too many');
+      if (rooms_().some(function (r) { return !r.hidden && r.name === name; })) throw new Error('same name');
+      var id; do { id = 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); } while (findRoom_(id)); // 同時に追加しても重ならない
+      list.push({ id: id, name: name, createdAt: Date.now() });
+      setJ_('rooms', list);
+      return { id: id, rooms: rooms_() };
+    }
+    if (op === 'hide') {
+      var r = list.filter(function (x) { return x.id === String(arg.id); })[0];
+      if (!r) throw new Error('room');
+      var s = getJ_('s:' + r.id) || { state: 'idle' };
+      if (s.state === 'open') throw new Error('open');
+      r.hidden = true; setJ_('rooms', list);
+      return { rooms: rooms_() };
+    }
+    throw new Error('op');
+  } finally { lock.releaseLock(); }
+}
+/** 待機中の生徒を別の教室へ移す（教室をまちがえて選んだとき） */
+function tchMove(emails, room) {
+  needTeacher_();
+  var rm = findRoom_(room);
+  if (!rm || rm.hidden) throw new Error('room');
+  var moved = 0;
+  [].concat(emails).forEach(function (e) {
+    var a = getJ_('a:' + e); if (!a || a.status !== 'waiting') return;
+    a.room = rm.id; a.updatedAt = Date.now(); setJ_('a:' + e, a); moved++;
+  });
+  return { moved: moved };
 }
 /** ロックの解除（1人／クラス全員） */
 function tchUnlock(emails) {
@@ -327,7 +389,7 @@ function findRow_(email) {
   return null;
 }
 function archive_(live, sessions, now) {
-  var ready = live.filter(function (a) { var s = sessions[a.cls]; return a.form && s && s.state === 'closed' && now - (s.endAt || 0) > ARCHIVE_AFTER && (a.status === 'submitted' || a.status === 'active'); });
+  var ready = live.filter(function (a) { var s = sessions[roomOf_(a)]; return a.form && s && s.state === 'closed' && now - (s.endAt || 0) > ARCHIVE_AFTER && (a.status === 'submitted' || a.status === 'active'); });
   if (!ready.length) return [];
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(3000)) return [];

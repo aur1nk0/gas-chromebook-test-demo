@@ -20,7 +20,7 @@ const CLASSES = CONFIG.classes;
 const SLOTS = FORMS[1].items.map((i) => ({ slot: i.slot, part: i.part, dom: i.dom, pts: i.pts }));
 const NQ = FORMS[1].items.length;
 
-let KEY = null, cls = String(CONFIG.classes[0]), tab = "run", sessions = {}, attempts = [], allAtt = [], counts = {}, results = {}, openLog = null;
+let KEY = null, cls = String(CONFIG.classes[0]), rooms = [], tab = "run", sessions = {}, attempts = [], allAtt = [], counts = {}, results = {}, openLog = null;
 
 /* ---------- 起動 ---------- */
 (async () => {
@@ -40,14 +40,14 @@ $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-
 let pollT = 0, polling = false;
 async function poll() {
   clearTimeout(pollT); if (polling) return; polling = true;
-  try { const r = await S.rpc("tchPoll", cls); sessions = r.sessions; counts = r.counts; attempts = r.attempts; setSheet(r.sheetUrl); $("#netErr").classList.add("hide"); gradeList(attempts); if (tab === "run") draw(); }
+  try { const r = await S.rpc("tchPoll", cls); rooms = r.rooms; sessions = r.sessions; counts = r.counts; attempts = r.attempts; setSheet(r.sheetUrl); $("#netErr").classList.add("hide"); gradeList(attempts); if (tab === "run") draw(); }
   catch (e) { $("#netErr").classList.remove("hide"); }
   polling = false; pollT = setTimeout(poll, tab === "run" ? 4000 : 30000);
 }
 let allT = 0;
 async function loadAll() {
   clearTimeout(allT);
-  try { const r = await S.rpc("tchAll"); sessions = r.sessions; allAtt = r.attempts; gradeList(allAtt); draw(); } catch { /* 次の回に */ }
+  try { const r = await S.rpc("tchAll"); rooms = r.rooms; sessions = r.sessions; allAtt = r.attempts; gradeList(allAtt); draw(); } catch { /* 次の回に */ }
   if (tab !== "run") allT = setTimeout(loadAll, 30000);
 }
 function draw() { if (tab === "run") drawRun(); else if (tab === "scores") drawScores(); else drawStats(); }
@@ -55,7 +55,7 @@ function draw() { if (tab === "run") drawRun(); else if (tab === "scores") drawS
 /* ---------- 状態の判定と採点（表示用。生徒への返却はサーバーが同じ規則で採点する） ---------- */
 const ended = (s) => s && (s.state === "closed" || (s.state === "open" && S.now() >= s.endAt));
 function stateOf(a) {
-  const s = sessions[a.cls];
+  const s = sessions[a.room || a.cls];
   if (a.status === "submitted") return ["ok", a.how === "time" ? "提出（時間切れ）" : "提出ずみ"];
   if (a.locked) return ["bad", "ロック中"];
   if (a.status === "active") return ended(s) ? ["warn", "未提出で終了"] : S.now() - a.updatedAt > 60000 ? ["bad", "通信なし"] : ["pri", "受験中"];
@@ -63,7 +63,7 @@ function stateOf(a) {
 }
 function gradeList(list) {
   for (const a of list) {
-    const s = sessions[a.cls], sig = `${a.status}:${a.updatedAt}:${!!s?.released}`;
+    const s = sessions[a.room || a.cls], sig = `${a.status}:${a.updatedAt}:${!!s?.released}`;
     if (!a.form || !(a.status === "submitted" || (a.status === "active" && ended(s)))) { delete results[a.id]; continue; }
     if (results[a.id]?.sig === sig) continue;
     results[a.id] = { ...grade(a, FORMS[a.form], KEY), sig, released: !!s?.released };
@@ -78,17 +78,33 @@ function clock() {
     $("#runTime").textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
   } else $("#runTime").textContent = "";
 }
+/* 教室：1〜9組の教室と、先生が追加した教室（少人数授業など）。開始・終了・ロック・返却は教室ごと */
+const roomOf = (id) => rooms.find((r) => r.id === id);
+const roomName = (id) => roomOf(id)?.name || (/^\d+$/.test(id) ? `${CONFIG.grade}年${id}組` : "");
+const NF = Object.keys(FORMS).length;
+/* フォームの初期値：組の教室は組で決まるフォーム、追加した教室はまだどの教室でも使っていないフォーム */
+function usedForms() { const u = {}; for (const r of rooms) { const x = sessions[r.id]; if (r.id !== cls && x?.form && x.state !== "idle") (u[x.form] ||= []).push(r.name); } return u; }
+function defaultForm() {
+  const r = roomOf(cls); if (r?.cls) return ((+r.cls - 1) % NF) + 1;
+  const u = usedForms(); for (let f = 1; f <= NF; f++) if (!u[f]) return f; return 1;
+}
+function drawForms() { const u = usedForms(), v = $("#form").value; $("#form").innerHTML = Object.keys(FORMS).map((f) => `<option value="${f}">フォーム ${f}${u[f] ? `（${u[f].slice(0, 2).join("・")}${u[f].length > 2 ? " ほか" : ""}で使用）` : ""}</option>`).join(""); if (v) $("#form").value = v; }
 function drawRun() {
-  const s = sessions[cls] || { state: "idle" }, list = attempts.filter((a) => a.cls === cls).sort((a, b) => a.sid.localeCompare(b.sid) || a.updatedAt - b.updatedAt);
-  $("#clsRow").innerHTML = CLASSES.map((c) => { const x = sessions[c]?.state; return `<button data-cls="${c}" class="${String(c) === cls ? "on" : ""}"><b>${CONFIG.grade}年${c}組</b><small>${x === "open" ? "実施中" : x === "closed" ? (sessions[c].released ? "返却ずみ" : "終了") : "未実施"}・${counts[c] || 0}人</small></button>`; }).join("");
-  $("#runTitle").textContent = `${CONFIG.grade}年${cls}組`;
+  const s = sessions[cls] || { state: "idle" }, list = attempts.filter((a) => (a.room || a.cls) === cls).sort((a, b) => a.sid.localeCompare(b.sid) || a.updatedAt - b.updatedAt);
+  const tag = (id) => { const x = sessions[id]; return x?.state === "open" ? "実施中" : x?.state === "closed" ? (x.released ? "返却ずみ" : "終了") : "未実施"; };
+  $("#clsRow").innerHTML = rooms.filter((r) => !r.hidden).map((r) => `<button data-cls="${esc(r.id)}" class="${r.id === cls ? "on" : ""} ${r.cls ? "" : "extra"}"><b>${esc(r.name)}</b><small>${tag(r.id)}・${counts[r.id] || 0}人</small></button>`).join("") +
+    `<button class="addroom" id="addRoomBtn" title="少人数授業などで、組とは別に実施する教室を追加します">${mi("add")}<b>教室を追加</b></button>`;
+  $("#runTitle").textContent = roomName(cls);
+  const extra = roomOf(cls) && !roomOf(cls).cls;
+  $("#hideRoom").classList.toggle("hide", !extra || s.state === "open");
+  drawForms();
   $("#runState").textContent = s.state === "open" ? `実施中（フォーム ${s.form}・${s.durationMin}分）。全員の画面に同じ残り時間が表示されています。` : s.state === "closed" ? `終了しました（フォーム ${s.form}）。${s.released ? "結果は返却ずみです。" : "「結果を返却する」を押すと、生徒の画面に点数と解説が表示されます。"}` : "生徒が全画面で待機したら「開始する」を押してください。全員の試験が同時に始まります。";
   const open = s.state === "open", closed = s.state === "closed";
   $("#start").classList.toggle("hide", open || closed); $("#plus").classList.toggle("hide", !open); $("#stop").classList.toggle("hide", !open);
   $("#release").classList.toggle("hide", !closed); $("#reset").classList.toggle("hide", !closed);
   $("#release").innerHTML = s.released ? `${mi("undo")}返却を取り消す` : `${mi("assignment_return")}結果を返却する`;
   $("#dur").disabled = $("#form").disabled = open || closed;
-  if (!open && !closed && document.activeElement !== $("#form") && !$("#form").dataset.touched) $("#form").value = s.form || ((+cls - 1) % Object.keys(FORMS).length) + 1; else if (s.form && (open || closed)) $("#form").value = s.form;
+  if (!open && !closed && document.activeElement !== $("#form") && !$("#form").dataset.touched) $("#form").value = s.form || defaultForm(); else if (s.form && (open || closed)) $("#form").value = s.form;
   if (s.durationMin && document.activeElement !== $("#dur") && (open || closed)) $("#dur").value = s.durationMin;
   // 画面ロック
   const lk = s.lock === undefined ? CONFIG.lockDefault : !!s.lock; // まだ一度も切りかえていない組は、設定の初期値
@@ -107,20 +123,37 @@ function drawRun() {
       <td class="n">${a.vcount ? `<span class="pill ${a.vcount >= 3 ? "bad" : "warn"}">${a.vcount}回</span> <span class="note">${esc(top)}</span>` : "0"}</td>
       <td class="en">${hm(a.updatedAt)}</td><td class="n">${r ? `<b>${r.score}</b>` : "—"}</td><td>${r ? `<button class="linkbtn" data-view="${esc(a.id)}">結果</button>` : ""}</td></tr>` +
       (openLog === a.id ? `<tr class="log"><td colspan="8">${a.violations.length ? `<ul class="loglist">${a.violations.map((v) => `<li><time>${hm(v.t)}</time><span>${v.q ? esc(v.q) + (v.q === "開始前" ? "" : " の問題中") : ""}</span><span><b>${esc(VL[v.k] || v.k)}</b>${v.d ? "　" + esc(v.d) : ""}</span></li>`).join("")}</ul>` : `<span class="note">記録された操作はありません。</span>`}
-        <div class="row" style="margin-top:12px"><span class="note">端末：${esc((a.ua || "").replace(/^Mozilla\/5\.0 \(([^)]+)\).*$/, "$1"))}　／　メール：${esc(a.email)}${a.lockN ? `　／　ロックされた回数：${a.lockN}` : ""}</span><button class="btn ghost sm" data-del="${esc(a.id)}">${mi("delete")}この受験記録を消す</button></div></td></tr>` : "");
+        <div class="row" style="margin-top:12px">${a.status === "waiting" && rooms.filter((r) => !r.hidden).length > 1 ? `<label class="note">教室を移す <select class="t sm" data-movesel="${esc(a.id)}">${rooms.filter((r) => !r.hidden && r.id !== cls && sessions[r.id]?.state !== "closed").map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select></label><button class="btn soft sm" data-move="${esc(a.id)}">${mi("move_down")}移す</button>` : ""}<span class="note">端末：${esc((a.ua || "").replace(/^Mozilla\/5\.0 \(([^)]+)\).*$/, "$1"))}　／　メール：${esc(a.email)}${a.lockN ? `　／　ロックされた回数：${a.lockN}` : ""}</span><button class="btn ghost sm" data-del="${esc(a.id)}">${mi("delete")}この受験記録を消す</button></div></td></tr>` : "");
   }).join("") : `<tr><td colspan="8" class="note">まだ生徒が入室していません。</td></tr>`);
 }
 const act = async (a, arg) => { try { await S.rpc("tchAct", cls, a, arg ?? null); } catch (e) { alert("操作できませんでした（" + (e.message || e) + "）"); } poll(); };
-$("#clsRow").addEventListener("click", (e) => { const b = e.target.closest("[data-cls]"); if (b) { cls = b.dataset.cls; openLog = null; delete $("#form").dataset.touched; attempts = []; drawRun(); clock(); poll(); } });
+$("#clsRow").addEventListener("click", (e) => {
+  if (e.target.closest("#addRoomBtn")) { $("#roomAdd").classList.remove("hide"); $("#roomNm").focus(); return; }
+  const b = e.target.closest("[data-cls]"); if (b) { cls = b.dataset.cls; openLog = null; delete $("#form").dataset.touched; attempts = []; drawRun(); clock(); poll(); } });
 $("#form").addEventListener("change", () => ($("#form").dataset.touched = "1"));
 $("#start").addEventListener("click", () => act("start", { durationMin: +$("#dur").value || 25, form: +$("#form").value, lock: sessions[cls]?.lock === undefined ? CONFIG.lockDefault : !!sessions[cls].lock }));
 $("#plus").addEventListener("click", () => act("plus"));
-$("#stop").addEventListener("click", () => { if (confirm(`${CONFIG.grade}年${cls}組の試験を終了します。受験中の生徒は自動で提出されます。`)) act("stop"); });
+$("#stop").addEventListener("click", () => { if (confirm(`${roomName(cls)}の試験を終了します。受験中の生徒は自動で提出されます。`)) act("stop"); });
 $("#release").addEventListener("click", () => act("release", !sessions[cls].released));
-$("#reset").addEventListener("click", () => { if (confirm("このクラスを「未実施」にもどします。提出ずみの記録は残ります。")) act("reset"); });
+$("#reset").addEventListener("click", () => { if (confirm("この教室を「未実施」にもどします。提出ずみの記録は残ります。")) act("reset"); });
 $("#lockSw").addEventListener("click", () => act("lock", !(sessions[cls]?.lock === undefined ? CONFIG.lockDefault : sessions[cls].lock)));
-$("#unlockAll").addEventListener("click", async () => { const ids = attempts.filter((a) => a.cls === cls && a.locked).map((a) => a.id); if (!ids.length) return; await S.rpc("tchUnlock", ids).catch(() => {}); poll(); });
+$("#unlockAll").addEventListener("click", async () => { const ids = attempts.filter((a) => (a.room || a.cls) === cls && a.locked).map((a) => a.id); if (!ids.length) return; await S.rpc("tchUnlock", ids).catch(() => {}); poll(); });
+/* 教室の追加・片づけ */
+$("#roomAdd").addEventListener("submit", async (e) => {
+  e.preventDefault(); const name = $("#roomNm").value.trim(); if (!name) return;
+  try { const r = await S.rpc("tchRoom", "add", { name }); rooms = r.rooms; cls = r.id; attempts = []; delete $("#form").dataset.touched; $("#roomNm").value = ""; $("#roomAdd").classList.add("hide"); drawRun(); poll(); }
+  catch (err) { alert(String(err.message || err).includes("same name") ? "同じ名前の教室があります。" : "教室を追加できませんでした（" + (err.message || err) + "）"); }
+});
+$("#roomCancel").addEventListener("click", () => $("#roomAdd").classList.add("hide"));
+$("#hideRoom").addEventListener("click", async () => {
+  const n = counts[cls] || 0;
+  if (!confirm(`「${roomName(cls)}」を片づけます。実施タブと生徒の選択肢から消えます。${n ? `この教室の ${n} 人の記録と成績は残ります。` : ""}`)) return;
+  try { const r = await S.rpc("tchRoom", "hide", { id: cls }); rooms = r.rooms; cls = String(CONFIG.classes[0]); attempts = []; drawRun(); poll(); } catch (err) { alert("片づけられませんでした（" + (err.message || err) + "）"); }
+});
 document.addEventListener("click", async (e) => {
+  const mv = e.target.closest("[data-move]");
+  if (mv) { e.stopPropagation(); const to = document.querySelector(`[data-movesel="${CSS.escape(mv.dataset.move)}"]`)?.value; if (!to) return; mv.disabled = true; await S.rpc("tchMove", [mv.dataset.move], to).catch(() => alert("移せませんでした。")); openLog = null; poll(); return; }
+  if (e.target.closest("[data-movesel]")) { e.stopPropagation(); return; }
   const v = e.target.closest("[data-view]"), d = e.target.closest("[data-del]"), u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-log]");
   if (u) { e.stopPropagation(); u.disabled = true; await S.rpc("tchUnlock", [u.dataset.unlock]).catch(() => {}); poll(); }
   else if (v) { const r = results[v.dataset.view]; renderResult($("#viewBody"), r, FORMS[r.form]); $("#view").classList.remove("hide"); }
